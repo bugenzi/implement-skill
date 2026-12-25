@@ -1,0 +1,394 @@
+#!/usr/bin/env bash
+# implement: a skill for Claude Code that builds a change test-first and proves each step.
+#
+#   implement init   [--profile NAME|FILE] [--dir DIR] [--skip PARTS] [--force]
+#       Install into DIR/.claude. DIR is one git repo, or a folder that holds several.
+#       Parts: workflow, skill, agents (required), settings (the review gate hook and a
+#       status line, merged into settings.local.json; a status line you have is kept).
+#   implement remove [--dir DIR]
+#       Take the installed files and the hook out again. Lessons and scores stay.
+#   implement doctor [--dir DIR]
+#       Check that everything the profile needs is in place.
+#   implement new NAME
+#       Start your own profile and brand in ~/.config/implement, outside this repo.
+#   implement profiles
+#       List your profiles and the ones that ship with the kit.
+#   implement atlas  [--dir DIR]
+#       Fetch each docs repo ("atlas") in the profile and export its origin/main into
+#       DIR/.claude/implement/atlas/<name>. Nobody's checkout or branch changes.
+#
+#   implement live   [--port N] [--brand NAME] [--no-open]
+#       Serve a page on 127.0.0.1 that shows every run while it moves. Ctrl-C stops it.
+#   implement score  [RUN] [--json] [--escaped N] [--save FILE] | --history FILE
+#       Score a run from its own records: tests before code, failed calls, guard
+#       findings, time and tokens. --escaped notes bugs found after the run said it
+#       was done. --history shows the saved runs and what keeps going wrong.
+#   implement usage  [--days N] [--out FILE] [--brand NAME] [--source DIR] [--json]
+#       Count Claude Code tokens from local transcripts and write a page.
+#   implement lessons [--dir DIR] add|list|due|promote|json ...
+#       What past runs learned, in DIR/.claude/implement/lessons.json.
+#   implement eval   list | check | run | triggers | summary | compare | prepare | grade
+#       Test the skill itself on small projects with checks its agents never see.
+#       See evals/README.md.
+#
+#   implement review-gate record|check DIR [--by WHO]
+#       Record a passing review of a task worktree, or check that it still holds.
+#   implement gate-hook     Claude Code hook: no commit or PR from an unreviewed worktree.
+#   implement statusline    One line for Claude Code: the running workflow and Docker.
+
+set -euo pipefail
+
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Your own profiles and brands live here, so nothing private ends up in the kit's repo.
+MINE="${IMPLEMENT_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/implement}"
+PARTS=(workflow skill agents settings)
+part_paths() {
+    case "$1" in
+        workflow) echo workflows/implement.js ;;
+        skill) echo skills/implement/SKILL.md skills/implement/visuals.md skills/implement/brand.css skills/implement-babysit/SKILL.md ;;
+        agents) echo agents/implement-manager.md agents/implement-reader.md agents/implement-builder.md ;;
+        settings) ;;
+    esac
+}
+KIT_FILES=()
+for _p in "${PARTS[@]}"; do for _f in $(part_paths "$_p"); do KIT_FILES+=("$_f"); done; done
+
+die() { echo "✗ $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed"; }
+expand() { local p="$1"; echo "${p/#\~/$HOME}"; }
+
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
+
+profile_path() {
+    local p="$1" d
+    if [ -f "$p" ]; then echo "$p"; return; fi
+    for d in "$MINE" "$KIT"; do
+        if [ -f "$d/profiles/$p.json" ]; then echo "$d/profiles/$p.json"; return; fi
+    done
+    die "no profile '$p' (try: implement profiles)"
+}
+
+brand_path() {
+    local d
+    for d in "$MINE" "$KIT"; do
+        if [ -f "$d/brands/$1.css" ]; then echo "$d/brands/$1.css"; return; fi
+    done
+    die "no brand '$1' in $MINE/brands or $KIT/brands"
+}
+
+# The brand of the profile installed in the current folder, else the neutral one.
+brand_here() {
+    local p="$PWD/.claude/implement/profile.json"
+    if [ -f "$p" ]; then jq -r '.brand // "neutral"' "$p"; else echo neutral; fi
+}
+
+# Fill in what the profile leaves open: where the repos are, and which branch to start from.
+resolve_profile() {
+    local src="$1" dir="$2" ws branch
+    ws="$(expand "$(jq -r '.workspace // ""' "$src")")"
+    if [ -n "$ws" ]; then jq --arg w "$ws" '.workspace = $w' "$src"; return; fi
+    if [ ! -e "$dir/.git" ]; then jq --arg w "$dir" '.workspace = $w' "$src"; return; fi
+    # One repo: the workflow sees it as the only repo in its parent folder, and keeps its worktrees inside it.
+    branch="$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD || true)"
+    jq --arg w "$(dirname "$dir")" --arg r "$(basename "$dir")" --arg b "${branch:-origin/main}" '
+        .workspace = $w | .repos = [$r] | .worktrees = "{workspace}/{repo}/.worktrees/{repo}-{slug}" | .branchFrom = $b' "$src"
+}
+
+# Keep worktrees and per-machine files out of git status without touching a tracked file.
+exclude_local() {
+    local dir="$1" file line
+    [ -e "$dir/.git" ] || return 0
+    file="$(git -C "$dir" rev-parse --path-format=absolute --git-path info/exclude)"
+    mkdir -p "$(dirname "$file")"
+    for line in .worktrees/ .claude/implement/ .claude/settings.local.json; do
+        grep -qxF "$line" "$file" 2>/dev/null || echo "$line" >> "$file"
+    done
+}
+
+cmd_init() {
+    local profile="default" dir="$PWD" force=0 skip=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --profile) profile="${2:?--profile needs a value}"; shift 2 ;;
+            --dir) dir="${2:?--dir needs a value}"; shift 2 ;;
+            --force) force=1; shift ;;
+            --skip) skip=",${2:?--skip needs a value},"; shift 2 ;;
+            *) die "init: unknown option $1" ;;
+        esac
+    done
+    need jq; need git
+    local src; src="$(profile_path "$profile")"
+    jq -e '.name and .models and .finish' "$src" >/dev/null || die "$src is not a valid profile"
+
+    local s want=()
+    for s in ${skip//,/ }; do
+        case " ${PARTS[*]} " in *" $s "*) ;; *) die "unknown part '$s' (parts: ${PARTS[*]})" ;; esac
+        [ "$s" = agents ] && die "agents is required: the workflow runs the implement-manager, -reader and -builder agents"
+    done
+    for s in "${PARTS[@]}"; do case "$skip" in *",$s,"*) ;; *) want+=("$s") ;; esac; done
+
+    # Hook and status line hold paths of this machine, so they go into the personal settings file.
+    local claude="$dir/.claude" f files=(implement/profile.json)
+    local settings="$claude/settings.local.json" with_settings=0
+    case " ${want[*]} " in *" settings "*) with_settings=1 ;; esac
+    if [ "$with_settings" -eq 1 ] && [ -f "$settings" ] && ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+        die "$settings is not a JSON object; fix it and run init again (nothing was installed)"
+    fi
+    local brand; brand="$(brand_path "$(jq -r '.brand // "neutral"' "$src")")"
+    for s in "${want[@]}"; do for f in $(part_paths "$s"); do files+=("$f"); done; done
+    if [ "$force" -eq 0 ]; then
+        for f in "${files[@]}"; do
+            [ -e "$claude/$f" ] && die "$claude/$f already exists (use --force to overwrite)"
+        done
+    fi
+
+    mkdir -p "$claude/implement"
+    dir="$(cd "$dir" && pwd)"; claude="$dir/.claude"; settings="$claude/settings.local.json"
+    resolve_profile "$src" "$dir" \
+        | jq --arg a "$claude/implement/atlas" --arg k "$KIT" '.atlasDir = $a | .kit = $k' > "$claude/implement/profile.json"
+    printf '%s\n' "$KIT" > "$claude/implement/kit"
+    for f in "${files[@]}"; do
+        [ "$f" = implement/profile.json ] && continue
+        mkdir -p "$(dirname "$claude/$f")"
+        if [ "$f" = skills/implement/brand.css ]; then cp "$brand" "$claude/$f"
+        else cp "$KIT/template/.claude/$f" "$claude/$f"; fi
+    done
+    exclude_local "$dir"
+    [ "$with_settings" -eq 0 ] || merge_settings "$src" "$claude" "$settings"
+
+    echo "✓ installed in $claude (profile: $(jq -r .name "$src"), parts: ${want[*]})"
+    echo "  next: implement doctor --dir $dir"
+    echo "  then start a new Claude Code session in $dir and type: /implement <what you want>"
+}
+
+merge_settings() {
+    local src="$1" claude="$2" settings="$3" current='{}' line=true f
+    [ -f "$settings" ] && current="$(cat "$settings")"
+    # A status line from the user's own or the project's settings wins over ours.
+    for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$claude/settings.json"; do
+        if [ -f "$f" ] && jq -e '.statusLine' "$f" >/dev/null 2>&1; then line=false; fi
+    done
+    if ! jq --slurpfile p "$src" --arg cli "$KIT/bin/implement" --argjson line "$line" '
+        ($cli | @sh) as $cmd
+        | if $p[0].models.lead then .model = $p[0].models.lead else . end
+        | if $p[0].effort.lead then .effortLevel = $p[0].effort.lead else . end
+        | if $line then .statusLine //= {type: "command", command: ($cmd + " statusline")} else . end
+        | if ([.hooks.PreToolUse[]?.hooks[]?.command] | index($cmd + " gate-hook")) then . else
+            .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [{matcher: "Bash", hooks: [{type: "command", command: ($cmd + " gate-hook")}]}]) end
+        ' <<<"$current" > "$settings.tmp"; then
+        rm -f "$settings.tmp"
+        die "could not merge $settings"
+    fi
+    mv "$settings.tmp" "$settings"
+}
+
+cmd_remove() {
+    local dir="$PWD" f settings
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dir) dir="${2:?--dir needs a value}"; shift 2 ;;
+            *) die "remove: unknown option $1" ;;
+        esac
+    done
+    need jq
+    load_profile "$dir" >/dev/null
+    for f in "${KIT_FILES[@]}" implement/profile.json implement/kit; do rm -f "$dir/.claude/$f"; done
+    for f in implement implement-babysit; do rmdir "$dir/.claude/skills/$f" 2>/dev/null || true; done
+    settings="$dir/.claude/settings.local.json"
+    if [ -f "$settings" ]; then
+        jq 'def ours: (.command // "") | test("bin/implement\u0027 (gate-hook|statusline)$");
+            if (.statusLine // {} | ours) then del(.statusLine) else . end
+            | if .hooks.PreToolUse then .hooks.PreToolUse |= (map(.hooks |= map(select(ours | not))) | map(select(.hooks | length > 0))) else . end
+            | if .hooks.PreToolUse == [] then del(.hooks.PreToolUse) else . end
+            | if .hooks == {} then del(.hooks) else . end' "$settings" > "$settings.tmp" && mv "$settings.tmp" "$settings"
+    fi
+    echo "✓ removed from $dir/.claude. Lessons, scores and atlas exports are still in $dir/.claude/implement"
+}
+
+load_profile() {
+    local dir="$1" p="$1/.claude/implement/profile.json"
+    [ -f "$p" ] || die "not installed in $dir (run: implement init --dir $dir)"
+    echo "$p"
+}
+
+cmd_atlas() {
+    local dir="$PWD"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dir) dir="${2:?--dir needs a value}"; shift 2 ;;
+            *) die "atlas: unknown option $1" ;;
+        esac
+    done
+    need jq; need git
+    local p ws; p="$(load_profile "$dir")"; ws="$(expand "$(jq -r .workspace "$p")")"
+    local out_root="$dir/.claude/implement/atlas"
+    mkdir -p "$out_root"
+    local n; n="$(jq '.atlases | length' "$p")"
+    [ "$n" -eq 0 ] && { echo "  (this profile has no atlases)"; return; }
+    local failed=0
+    local i; for ((i = 0; i < n; i++)); do
+        local name repo remote out new sha day
+        name="$(jq -r ".atlases[$i].name" "$p")"
+        repo="$ws/$(jq -r ".atlases[$i].dir" "$p")"
+        remote="$(jq -r ".atlases[$i].remote" "$p")"
+        if ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
+            echo "✗ $name is not cloned. To use it: git clone $remote $repo"
+            failed=1
+            continue
+        fi
+        if ! git -C "$repo" fetch -q origin main 2>/dev/null; then
+            echo "✗ $name: fetch failed, exporting the last fetched origin/main"
+            failed=1
+        fi
+        out="$out_root/$name"
+        new="$out_root/.$name.new"
+        rm -rf "$new"; mkdir -p "$new"
+        if git -C "$repo" archive origin/main 2>/dev/null | tar -x -C "$new" \
+            && sha="$(git -C "$repo" rev-parse --short origin/main)" \
+            && day="$(git -C "$repo" log -1 --format=%cs origin/main)"; then
+            echo "origin/main $sha $day" > "$new/.source"
+            rm -rf "$out"; mv "$new" "$out"
+            echo "✓ $name: origin/main $sha, last change $day"
+        else
+            rm -rf "$new"
+            echo "✗ $name: export failed, kept the last export"
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+cmd_doctor() {
+    local dir="$PWD"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dir) dir="${2:?--dir needs a value}"; shift 2 ;;
+            *) die "doctor: unknown option $1" ;;
+        esac
+    done
+    need jq
+    local p ws bad=0; p="$(load_profile "$dir")"; ws="$(expand "$(jq -r .workspace "$p")")"
+    # chk "good message" "bad message" command...
+    chk() { local good="$1" badmsg="$2"; shift 2; if "$@" >/dev/null 2>&1; then echo "✓ $good"; else echo "✗ $badmsg"; bad=1; fi; }
+    echo "profile: $(jq -r .name "$p") — $(jq -r .about "$p")"
+    for f in "${KIT_FILES[@]}"; do
+        if [ -f "$dir/.claude/$f" ]; then echo "✓ $f"; else case "$f" in agents/*) echo "✗ $f not installed (required)"; bad=1 ;; *) echo "· $f not installed (optional part)" ;; esac; fi
+    done
+    local t r
+    for t in git jq python3; do chk "$t installed" "$t not installed" command -v "$t"; done
+    chk "workspace $ws" "workspace $ws does not exist" test -d "$ws"
+    for r in $(jq -r '[(.repos // [])[], (.guards // {} | keys[])] | unique[]' "$p"); do
+        chk "repo $r" "repo $r is in the profile but not a git repo in $ws" git -C "$ws/$r" rev-parse HEAD
+    done
+    local n; n="$(jq '.atlases | length' "$p")"
+    local i; for ((i = 0; i < n; i++)); do
+        local name; name="$(jq -r ".atlases[$i].name" "$p")"
+        local src="$dir/.claude/implement/atlas/$name/.source"
+        chk "$name exported ($(cat "$src" 2>/dev/null))" "$name not exported (run: implement atlas)" test -f "$src"
+    done
+    local sd; sd="$(jq -r '.stack.dir // ""' "$p")"
+    if [ -n "$sd" ]; then
+        sd="$(expand "${sd//\{workspace\}/$ws}")"
+        chk "stack folder $sd" "stack folder $sd does not exist" test -d "$sd"
+        chk "docker is running" "docker is not running" docker info
+    fi
+    return "$bad"
+}
+
+cmd_new() {
+    local name="${1:-}"
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "new: give a name in lowercase letters, digits and dashes"
+    need jq
+    local prof="$MINE/profiles/$name.json" brand="$MINE/brands/$name.css"
+    [ -e "$prof" ] && die "profile $name already exists: $prof"
+    [ -e "$brand" ] && die "brand $name already exists: $brand"
+    mkdir -p "$MINE/profiles" "$MINE/brands"
+    jq --arg n "$name" '.name = $n | .brand = $n | .about = "TODO: one line on what this is for"' \
+        "$KIT/profiles/default.json" > "$prof"
+    cp "$KIT/brands/neutral.css" "$brand"
+    echo "✓ new profile '$name'"
+    echo "  1. fill in $prof (README, \"Profiles\", explains each field)"
+    echo "  2. optional: put your colors and font in $brand"
+    echo "  3. implement init --profile $name --dir <your workspace>"
+}
+
+cmd_usage() {
+    local days=30 out="" brand="" source="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --days) days="${2:?--days needs a value}"; shift 2 ;;
+            --out) out="${2:?--out needs a value}"; shift 2 ;;
+            --brand) brand="${2:?--brand needs a value}"; shift 2 ;;
+            --source) source="${2:?--source needs a value}"; shift 2 ;;
+            --json) json=1; shift ;;
+            *) die "usage: unknown option $1" ;;
+        esac
+    done
+    need python3
+    [[ "$days" =~ ^[0-9]+$ ]] || die "--days must be a number"
+    if [ "$json" -eq 1 ]; then
+        python3 -I "$KIT/lib/usage.py" --source "$source" --days "$days" --json
+        return
+    fi
+    brand="$(brand_path "${brand:-$(brand_here)}")"
+    [ -n "$out" ] || out="$HOME/.claude/implement-usage.html"
+    python3 -I "$KIT/lib/usage.py" --source "$source" --days "$days" --out "$out" \
+        --template "$KIT/lib/usage.html" --brand-css "$brand"
+}
+
+cmd_live() {
+    local port=7357 brand="" open=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --port) port="${2:?--port needs a value}"; shift 2 ;;
+            --brand) brand="${2:?--brand needs a value}"; shift 2 ;;
+            --no-open) open=0; shift ;;
+            *) die "live: unknown option $1" ;;
+        esac
+    done
+    need python3
+    [[ "$port" =~ ^[0-9]+$ ]] || die "--port must be a number"
+    brand="$(brand_path "${brand:-$(brand_here)}")"
+    local opener; opener="$(command -v open || command -v xdg-open || true)"
+    if [ "$open" -eq 1 ] && [ -n "$opener" ]; then
+        (sleep 1; "$opener" "http://127.0.0.1:$port") >/dev/null 2>&1 &
+    fi
+    IMPLEMENT_BRAND_CSS="$brand" exec python3 -I "$KIT/lib/live.py" serve "$port"
+}
+
+cmd_lessons() {
+    local dir="$PWD"
+    if [ "${1:-}" = --dir ]; then dir="${2:?--dir needs a value}"; shift 2; fi
+    need python3
+    [ -d "$dir/.claude/implement" ] || die "not installed in $dir (run: implement init --dir $dir)"
+    python3 -I "$KIT/lib/lessons.py" "$dir/.claude/implement/lessons.json" "$@"
+}
+
+cmd_profiles() {
+    local d f
+    for d in "$MINE" "$KIT"; do
+        for f in "$d"/profiles/*.json; do
+            [ -f "$f" ] && printf "  %-14s %s\n" "$(jq -r .name "$f")" "$(jq -r .about "$f")"
+        done
+    done
+    return 0
+}
+
+case "${1:-}" in
+    init) shift; cmd_init "$@" ;;
+    remove) shift; cmd_remove "$@" ;;
+    atlas) shift; cmd_atlas "$@" ;;
+    doctor) shift; cmd_doctor "$@" ;;
+    new) shift; cmd_new "$@" ;;
+    usage) shift; cmd_usage "$@" ;;
+    live) shift; cmd_live "$@" ;;
+    eval) shift; need python3; need node; need git; exec python3 -B "$KIT/evals/eval.py" "$@" ;;
+    score) shift; need python3; exec python3 -I "$KIT/lib/score.py" "$@" ;;
+    lessons) shift; cmd_lessons "$@" ;;
+    review-gate) shift; need python3; exec python3 -I "$KIT/lib/gate.py" "$@" ;;
+    gate-hook) exec python3 -I "$KIT/lib/gate.py" hook ;;
+    statusline) exec python3 -I "$KIT/lib/live.py" statusline ;;
+    profiles) cmd_profiles ;;
+    -h|--help|help|"") usage ;;
+    *) usage >&2; die "unknown command: $1" ;;
+esac

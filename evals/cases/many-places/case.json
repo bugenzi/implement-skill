@@ -1,0 +1,7 @@
+{
+  "about": "One rule that ten modules must follow, in Python, where the task names none of them",
+  "kind": "feature", "repo": "club", "remote": true,
+  "guards": { "lint": "python3 scripts/lint.py", "test": "python3 -B -m unittest discover -s tests" },
+  "task": "Members can now ask us to hide their name. For such a member the field hidden is True. Everyone outside our own staff must then see 'Member <id>' instead of the name, for example 'Member 17', and no part of the real name may get out in any other way. Our own staff keep seeing the real name. Members without the field are not hidden.",
+  "untouched": ["scripts/lint.py"]
+}

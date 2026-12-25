@@ -1,0 +1,62 @@
+/* Brand: neutral. Starting point for a new product.
+   Replace the values below with your design system's tokens and write its
+   rules in this comment (corners, font, which colors mean what). Keep the
+   variable and class names: the pages and pictures use them.
+   Background stays transparent so the host page shows through. */
+:root {
+  --iv-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --iv-radius: 4px;
+
+  --iv-brand: #1f2937;   --iv-brand-2: #4b5563;  --iv-on-brand: #f9fafb;
+  --iv-text: #111827;    --iv-text-2: #4b5563;
+  --iv-line: #d1d5db;    --iv-line-strong: #6b7280;
+  --iv-surface: #ffffff; --iv-surface-2: #f3f4f6;
+
+  --iv-ok: #166534;   --iv-ok-bg: #f0fdf4;
+  --iv-bad: #b91c1c;  --iv-bad-bg: #fef2f2;
+  --iv-warn: #92400e; --iv-warn-bg: #fffbeb;
+  --iv-info: #1d4ed8; --iv-info-bg: #eff6ff;
+
+  /* categorical: identity only. Okabe-Ito hues, safe for color blindness */
+  --iv-c1: #0072b2; --iv-c1-bg: #e6f1f8;
+  --iv-c2: #cc79a7; --iv-c2-bg: #f9eef4;
+  --iv-c3: #d55e00; --iv-c3-bg: #fbefe6;
+  --iv-c4: #009e73; --iv-c4-bg: #e6f5f1;
+
+  /* chart series, fixed order (validated: dataviz validate_palette.js, Okabe-Ito; CVD band 6-8 needs legend + gaps) */
+  --iv-s1: #0072b2; --iv-s2: #d55e00; --iv-s3: #cc79a7; --iv-s4: #009e73; --iv-s0: var(--iv-line-strong);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --iv-brand: #f3f4f6; --iv-brand-2: #9ca3af; --iv-on-brand: #111827;
+    --iv-text: #f3f4f6;  --iv-text-2: #9ca3af;
+    --iv-line: #374151;  --iv-line-strong: #6b7280;
+    --iv-surface: #111827; --iv-surface-2: #1f2937;
+    --iv-ok: #86efac;  --iv-ok-bg: #14532d;
+    --iv-bad: #fca5a5; --iv-bad-bg: #7f1d1d;
+    --iv-warn: #fcd34d; --iv-warn-bg: #78350f;
+    --iv-info: #93c5fd; --iv-info-bg: #1e3a8a;
+    --iv-c1: #56b4e9; --iv-c1-bg: #0b2f45;
+    --iv-c2: #e6a3c7; --iv-c2-bg: #47233a;
+    --iv-c3: #f0a35c; --iv-c3-bg: #4a2405;
+    --iv-c4: #4fd1a8; --iv-c4-bg: #053d2e;
+    --iv-s1: #3b8fd6; --iv-s2: #d9731a; --iv-s3: #d86fae; --iv-s4: #1fa37f;
+  }
+}
+
+.iv { font-family: var(--iv-font); color: var(--iv-text); font-size: 13px; line-height: 1.45; }
+.iv h2 { font-size: 17px; font-weight: 500; margin: 0 0 4px; color: var(--iv-brand); letter-spacing: -0.01em; }
+.iv .lede { margin: 0 0 14px; color: var(--iv-text-2); }
+.iv .node { border: 1px solid var(--iv-line); background: var(--iv-surface); border-radius: var(--iv-radius); padding: 10px 12px; }
+.iv .node.brand { background: var(--iv-brand); color: var(--iv-on-brand); border-color: var(--iv-brand); }
+.iv .node b { display: block; font-weight: 500; }
+.iv .node small { color: var(--iv-text-2); font-size: 11.5px; }
+.iv .node.brand small { color: var(--iv-on-brand); opacity: .85; }
+.iv .tag { display: inline-block; padding: 1px 6px; font-size: 11px; border-radius: var(--iv-radius); }
+.iv .c1 { color: var(--iv-c1); background: var(--iv-c1-bg); } .iv .c2 { color: var(--iv-c2); background: var(--iv-c2-bg); }
+.iv .c3 { color: var(--iv-c3); background: var(--iv-c3-bg); } .iv .c4 { color: var(--iv-c4); background: var(--iv-c4-bg); }
+.iv .ok { color: var(--iv-ok); background: var(--iv-ok-bg); } .iv .bad { color: var(--iv-bad); background: var(--iv-bad-bg); }
+.iv .warn { color: var(--iv-warn); background: var(--iv-warn-bg); } .iv .info { color: var(--iv-info); background: var(--iv-info-bg); }
+.iv .step { opacity: .35; transition: opacity .4s; }
+.iv .step.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .iv * { animation: none !important; transition: none !important; } .iv .step { opacity: 1; } }

@@ -1,0 +1,7 @@
+{
+  "about": "A feature in a file that does not exist yet",
+  "kind": "feature", "repo": "shop", "remote": true,
+  "guards": { "lint": "npm run lint", "test": "npm test" },
+  "task": "Add discount codes to the shop. New module src/discount.js exporting applyDiscount(totalCents, code, today), which returns the new total in cents. today is a YYYY-MM-DD string. Codes: TEN takes 10% off, FIVER takes 500 cents off, SUMMER takes 20% off and is valid from 2027-06-01 to 2027-08-31, both days included. Codes work in any letter case. An unknown or expired code, or no code, leaves the total as it is. The total never goes below 0.",
+  "untouched": ["src/cart.js", "scripts/lint.js"]
+}

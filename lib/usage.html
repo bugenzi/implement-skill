@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token use</title>
+<style>
+/*BRAND_CSS*/
+.iv{max-width:1100px;margin:0 auto}
+.bar-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 14px}
+.seg{display:inline-flex;border:1px solid var(--iv-line);border-radius:var(--iv-radius)}
+.seg button,.chip,.linkbtn{font:inherit;font-size:12px;background:var(--iv-surface);color:var(--iv-text);border:0;padding:5px 10px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--iv-line)}
+.seg button[aria-pressed=true]{background:var(--iv-brand);color:var(--iv-on-brand)}
+.chip{border:1px solid var(--iv-line);border-radius:var(--iv-radius);display:inline-flex;gap:6px;align-items:center}
+.chip i{width:10px;height:10px;display:inline-block}
+.chip[aria-pressed=false]{opacity:.45}.chip[aria-pressed=false] i{background:transparent!important;outline:1px solid var(--iv-line-strong)}
+.linkbtn{background:none;color:var(--iv-text-2);text-decoration:underline;padding:0}
+.active{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:-6px 0 10px;font-size:12px;color:var(--iv-text-2)}
+.active .tag{background:var(--iv-surface-2);color:var(--iv-text)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-bottom:16px}
+.tile{border:1px solid var(--iv-line);padding:12px 14px;background:var(--iv-surface)}
+.tile+.tile{border-left:0}
+.tile .v{font-size:24px;font-weight:500;color:var(--iv-brand);letter-spacing:-.02em}
+.tile .k{font-size:12px;color:var(--iv-text-2)}
+.panel{border:1px solid var(--iv-line);background:var(--iv-surface);padding:12px 14px;margin-bottom:16px}
+.panel h3{font-size:13px;font-weight:500;margin:0 0 2px}.panel .sub{font-size:12px;color:var(--iv-text-2);margin:0 0 8px}
+.cols{display:grid;grid-template-columns:1fr 1.4fr;gap:16px}
+svg text{fill:var(--iv-text-2);font-family:var(--iv-font);font-size:11px}
+.grid line{stroke:var(--iv-line);stroke-width:1}
+.hit{cursor:pointer}.hit:hover rect.m,.hit:focus rect.m{filter:brightness(1.15)}
+.hit:focus{outline:none}.hit:focus-visible rect.f{stroke:var(--iv-brand);stroke-width:2}
+.plist button,.slist button{all:unset;box-sizing:border-box;display:grid;width:100%;cursor:pointer;padding:6px 4px;border-bottom:1px solid var(--iv-line);font-size:12.5px}
+.plist button{grid-template-columns:minmax(80px,30%) 1fr 56px;gap:8px;align-items:center}
+.plist button:hover,.slist button:hover,.plist button:focus-visible,.slist button:focus-visible{background:var(--iv-surface-2)}
+.plist button[aria-pressed=true],.slist button[aria-pressed=true]{background:var(--iv-surface-2);box-shadow:inset 3px 0 0 var(--iv-brand)}
+.plist .name,.slist .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist .track{height:10px;background:var(--iv-surface-2)}.plist .fill{height:10px;background:var(--iv-brand-2)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.slist button{grid-template-columns:1fr 64px;gap:2px 10px}
+.slist .meta{grid-column:1;color:var(--iv-text-2);font-size:11.5px}
+.slist .mini{grid-column:1/3;display:flex;height:4px;gap:2px}
+.slist .num{grid-row:1/3;grid-column:2;align-self:center;font-weight:500}
+#tip{position:fixed;pointer-events:none;background:var(--iv-surface);border:1px solid var(--iv-line-strong);padding:8px 10px;font-size:12px;display:none;z-index:9;min-width:150px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+#tip .h{color:var(--iv-text-2);margin-bottom:4px}#tip .r{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#tip .r b{font-weight:600;font-variant-numeric:tabular-nums}#tip .r span{display:flex;gap:6px;align-items:center;color:var(--iv-text-2)}#tip .r i{width:12px;height:2px;display:inline-block}
+details{font-size:12px}table{border-collapse:collapse;width:100%;margin-top:8px}th,td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--iv-line)}th:first-child,td:first-child{text-align:left}
+.empty{color:var(--iv-text-2);font-size:12.5px;padding:20px 0;text-align:center}
+@media (max-width:720px){.tiles{grid-template-columns:1fr 1fr}.tile:nth-child(3){border-left:1px solid var(--iv-line)}.tile:nth-child(n+3){border-top:0}.cols{grid-template-columns:1fr}}
+</style></head>
+<body><div class="iv">
+<h2 id="takeaway"></h2>
+<p class="lede" id="lede"></p>
+<div class="bar-row">
+  <div class="seg" id="range" role="group" aria-label="Time range"></div>
+  <div class="seg" id="measure" role="group" aria-label="What to count"></div>
+  <div id="legend" style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Models"></div>
+</div>
+<div class="active" id="active"></div>
+<div class="tiles" id="tiles"></div>
+<div class="panel"><h3>Per day</h3><p class="sub">Stacked by model. Click a day to filter everything below.</p><div id="daily"></div>
+<details><summary>Table view</summary><div id="dailyTable"></div></details></div>
+<div class="cols">
+  <div class="panel"><h3>Per project</h3><p class="sub">Click a project to filter.</p><div class="plist" id="projects"></div></div>
+  <div class="panel"><h3>Sessions</h3><p class="sub">Biggest first. Click one to see every turn.</p><div class="slist" id="sessions"></div></div>
+</div>
+<div class="panel" id="detail" hidden><h3 id="dTitle"></h3><p class="sub" id="dMeta"></p><div id="dChart"></div></div>
+</div>
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">__USAGE_DATA__</script>
+<script>
+(() => {
+const D = JSON.parse(document.getElementById('data').textContent);
+if (window.top === window) document.documentElement.style.background = 'var(--iv-surface)';
+const FAMS = D.families, NAMES = {fable:'Fable', opus:'Opus', sonnet:'Sonnet', haiku:'Haiku', other:'Other'};
+const COLOR = {fable:'var(--iv-s1)', opus:'var(--iv-s2)', sonnet:'var(--iv-s3)', haiku:'var(--iv-s4)', other:'var(--iv-s0)'};
+const MEASURES = {all:['All tokens', r => r[0]+r[1]+r[2]+r[3]], output:['Output', r => r[3]], fresh:['New input', r => r[0]+r[1]]};
+const RANGES = [[1,'Today'],[7,'7 days'],[30,'30 days']].filter(([d]) => d <= D.days);
+const S = {range: Math.min(7, D.days), measure:'all', fams:new Set(FAMS), project:null, day:null, session:null};
+const $ = id => document.getElementById(id);
+const fmt = n => n>=1e9 ? (n/1e9).toFixed(1)+'B' : n>=1e6 ? (n/1e6).toFixed(1)+'M' : n>=1e3 ? Math.round(n/1e3)+'k' : String(n);
+const pad = n => String(n).padStart(2,'0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs={}, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text!=null) e.textContent = text; return e; };
+const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text!=null) e.textContent = text; return e; };
+
+function days() { const out=[], t=new Date(); for (let i=S.range-1;i>=0;i--){ const d=new Date(t); d.setDate(t.getDate()-i); out.push(dayKey(d)); } return out; }
+function rows() {
+  const ds = new Set(days());
+  return D.rows.filter(r => ds.has(r[0]) && S.fams.has(r[2]) && (!S.project || r[1]===S.project) && (!S.day || r[0]===S.day));
+}
+const val = r => MEASURES[S.measure][1](r.slice(3));
+function sessions() {
+  const ds = days(), from = ds[0];
+  return D.sessions.filter(s => dayKey(new Date(s.last)) >= from && (!S.project || s.project===S.project)
+    && (!S.day || (dayKey(new Date(s.first)) <= S.day && dayKey(new Date(s.last)) >= S.day))
+    && Object.keys(s.models).some(f => S.fams.has(f)));
+}
+const sVal = s => S.measure==='output' ? s.output : S.measure==='fresh' ? s.input+s.cache_write : s.input+s.cache_write+s.cache_read+s.output;
+
+const tip = $('tip');
+function showTip(ev, head, items) {
+  tip.replaceChildren(h('div','h',head));
+  for (const [name, v, color] of items) { const r=h('div','r'), sp=h('span'); if (color){ const i=h('i'); i.style.background=color; sp.append(i);} sp.append(name); r.append(sp, h('b',null,v)); tip.append(r); }
+  tip.style.display='block';
+  const x = ev.clientX ?? (ev.target.getBoundingClientRect().right), y = ev.clientY ?? ev.target.getBoundingClientRect().top;
+  const w = tip.offsetWidth; tip.style.left = Math.min(x+14, innerWidth-w-8)+'px'; tip.style.top = (y+14)+'px';
+}
+const hideTip = () => tip.style.display='none';
+
+function segmented(id, items, key) {
+  const box = $(id); box.replaceChildren();
+  for (const [v, label] of items) { const b=h('button',null,label); b.setAttribute('aria-pressed', S[key]===v); b.onclick=()=>{S[key]=v; if(key==='range'){S.day=null;} render();}; box.append(b); }
+}
+function legend() {
+  const box=$('legend'); box.replaceChildren();
+  const used = new Set(D.rows.map(r=>r[2]));
+  for (const f of FAMS.filter(f=>used.has(f))) {
+    const b=h('button','chip'), i=h('i'); i.style.background=COLOR[f]; b.append(i, NAMES[f]);
+    b.setAttribute('aria-pressed', S.fams.has(f)); b.title='Show or hide '+NAMES[f];
+    b.onclick=()=>{ if (S.fams.has(f) && S.fams.size>1) S.fams.delete(f); else S.fams.add(f); render(); };
+    box.append(b);
+  }
+}
+function activeFilters() {
+  const box=$('active'); box.replaceChildren();
+  const add=(label, clear)=>{ const t=h('span','tag',label); const x=h('button','linkbtn','clear'); x.onclick=()=>{clear(); render();}; box.append(t,x); };
+  if (S.day) add('Day: '+S.day, ()=>S.day=null);
+  if (S.project) add('Project: '+S.project, ()=>S.project=null);
+  if (S.session) add('Session open', ()=>S.session=null);
+}
+function tiles(rs) {
+  const t = rs.reduce((a,r)=>{a[0]+=r[3];a[1]+=r[4];a[2]+=r[5];a[3]+=r[6];return a;},[0,0,0,0]);
+  const all=t[0]+t[1]+t[2]+t[3], inp=t[0]+t[1]+t[2], cache = inp ? Math.round(100*t[2]/inp) : 0;
+  const ss = sessions().length;
+  const label = S.day ? 'on '+S.day : RANGES.find(r=>r[0]===S.range)[1].toLowerCase().replace(/^(\d)/,'in the last $1');
+  $('takeaway').textContent = all ? `${fmt(all)} tokens ${label}, ${cache}% read from cache` : `No tokens ${label}`;
+  $('lede').textContent = `${ss} session${ss===1?'':'s'} on this Mac${S.project?' in '+S.project:''}. Each model response is counted once. Cache reads are the cheap part: the bigger that share, the better.`;
+  const box=$('tiles'); box.replaceChildren();
+  for (const [v,k] of [[fmt(all),'Tokens'],[fmt(t[3]),'Output written'],[cache+'%','Input from cache'],[String(ss),'Sessions']]) { const d=h('div','tile'); d.append(h('div','v',v), h('div','k',k)); box.append(d); }
+}
+function daily(rs) {
+  const box=$('daily'); box.replaceChildren();
+  const ds=days(), W=Math.max(320, box.clientWidth||700), H=200, L=56, B=22, T=8;
+  const by = {}; for (const d of ds) by[d]={}; for (const r of rs) if (by[r[0]]) by[r[0]][r[2]]=(by[r[0]][r[2]]||0)+val(r);
+  const tot = d => FAMS.reduce((a,f)=>a+(by[d][f]||0),0), max = Math.max(1, ...ds.map(tot));
+  const svg=el('svg',{width:W,height:H,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Tokens per day by model'});
+  const g=el('g',{class:'grid'}); const y=v=>T+(H-B-T)*(1-v/max);
+  for (const f of [0,.5,1]) { g.append(el('line',{x1:L,x2:W,y1:y(max*f),y2:y(max*f)})); svg.append(el('text',{x:L-6,y:y(max*f)+4,'text-anchor':'end'},fmt(Math.round(max*f)))); }
+  svg.prepend(g);
+  const bw=(W-L)/ds.length, gap=Math.min(6, bw*.25), every=Math.ceil(ds.length/8);
+  ds.forEach((d,i)=>{
+    const x=L+i*bw+gap/2, w=Math.max(2,bw-gap), hit=el('g',{class:'hit',tabindex:0,role:'button','aria-label':`${d}: ${fmt(tot(d))} tokens`});
+    hit.append(el('rect',{class:'f',x:L+i*bw,y:T,width:bw,height:H-B-T,fill:'transparent'}));
+    let base=H-B; const dim = S.day && S.day!==d;
+    for (const f of FAMS) { const v=by[d][f]||0; if(!v) continue; const hh=(H-B-T)*v/max; base-=hh; hit.append(el('rect',{class:'m',x,y:base+ (hh>3?1:0),width:w,height:Math.max(1,hh-(hh>3?2:0)),fill:COLOR[f],opacity:dim?.3:1})); }
+    const tipItems=()=>FAMS.filter(f=>by[d][f]).map(f=>[NAMES[f],fmt(by[d][f]),COLOR[f]]).concat([['Total',fmt(tot(d)),null]]);
+    hit.onpointermove=e=>showTip(e,d,tipItems()); hit.onpointerleave=hideTip; hit.onfocus=e=>showTip(e,d,tipItems()); hit.onblur=hideTip;
+    const pick=()=>{S.day = S.day===d?null:d; hideTip(); render();}; hit.onclick=pick; hit.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();}};
+    svg.append(hit);
+    if (i%every===0 || ds.length<=8) svg.append(el('text',{x:L+i*bw+bw/2,y:H-6,'text-anchor':'middle'},d.slice(5)));
+  });
+  box.append(svg);
+  const tb=h('table'), hr=h('tr'); ['Day',...FAMS.map(f=>NAMES[f]),'Total'].forEach(c=>hr.append(h('th',null,c))); tb.append(hr);
+  for (const d of ds) { const tr=h('tr'); tr.append(h('td',null,d)); FAMS.forEach(f=>tr.append(h('td',null,fmt(by[d][f]||0)))); tr.append(h('td',null,fmt(tot(d)))); tb.append(tr); }
+  $('dailyTable').replaceChildren(tb);
+}
+function projects(rs) {
+  const box=$('projects'); box.replaceChildren();
+  const by={}; for (const r of rs) by[r[1]]=(by[r[1]]||0)+val(r);
+  const list=Object.entries(by).sort((a,b)=>b[1]-a[1]); const top=list.slice(0,10), max=top.length?top[0][1]:1;
+  if (!list.length) { box.append(h('div','empty','Nothing in this range.')); return; }
+  for (const [p,v] of top) {
+    const b=document.createElement('button'), tr=h('div','track'), fi=h('div','fill'); fi.style.width=(100*v/max)+'%'; tr.append(fi);
+    b.append(h('span','name',p), tr, h('span','num',fmt(v))); b.setAttribute('aria-pressed', S.project===p);
+    b.onclick=()=>{S.project=S.project===p?null:p; render();}; box.append(b);
+  }
+  if (list.length>10) box.append(h('div','sub',`${list.length-10} smaller projects not shown`));
+}
+function sessionList() {
+  const box=$('sessions'); box.replaceChildren();
+  const ss=sessions().sort((a,b)=>sVal(b)-sVal(a)).slice(0,14);
+  if (!ss.length) { box.append(h('div','empty','No sessions in this range.')); return; }
+  for (const s of ss) {
+    const b=document.createElement('button'); b.setAttribute('aria-pressed', S.session===s.id);
+    const mini=h('div','mini'), total=Object.values(s.models).reduce((a,c)=>a+c,0)||1;
+    for (const f of FAMS) if (s.models[f]) { const seg=h('i'); seg.style.cssText=`flex:${s.models[f]/total};background:${COLOR[f]}`; seg.title=NAMES[f]; mini.append(seg); }
+    const when=new Date(s.last);
+    b.append(h('span','t',s.title), h('span','num',fmt(sVal(s))), h('span','meta',`${s.project} · ${when.toLocaleDateString()} ${when.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})} · ${s.responses} responses`), mini);
+    b.onclick=()=>{S.session=S.session===s.id?null:s.id; render(); if (S.session) $('detail').scrollIntoView({behavior:'smooth',block:'nearest'});};
+    box.append(b);
+  }
+}
+function detail() {
+  const panel=$('detail'), s=D.sessions.find(x=>x.id===S.session);
+  if (!s) { panel.hidden=true; return; } panel.hidden=false;
+  $('dTitle').textContent=s.title;
+  $('dMeta').textContent=`${s.project} · ${s.responses} responses · context size per turn.`;
+  const box=$('dChart'); box.replaceChildren();
+  const pts=s.turns; if (!pts.length) { box.append(h('div','empty','No main-thread turns.')); return; }
+  const W=Math.max(320, box.clientWidth||700), H=180, L=56, B=20, T=8, LIMIT=200000;
+  const max=Math.max(LIMIT*1.15, ...pts.map(p=>p[1])), x=i=>L+(W-L-8)*(pts.length===1?.5:i/(pts.length-1)), y=v=>T+(H-B-T)*(1-v/max);
+  const svg=el('svg',{width:W,height:H,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Context size per turn'}), g=el('g',{class:'grid'});
+  for (const f of [0,.5,1]) { g.append(el('line',{x1:L,x2:W,y1:y(max*f),y2:y(max*f)})); svg.append(el('text',{x:L-6,y:y(max*f)+4,'text-anchor':'end'},fmt(Math.round(max*f)))); }
+  svg.append(g, el('line',{x1:L,x2:W,y1:y(LIMIT),y2:y(LIMIT),stroke:'var(--iv-warn)','stroke-dasharray':'4 4','stroke-width':1.5}), el('text',{x:W-4,y:y(LIMIT)-5,'text-anchor':'end'},'default context 200k'));
+  svg.append(el('path',{d:pts.map((p,i)=>(i?'L':'M')+x(i)+' '+y(p[1])).join(''),fill:'none',stroke:'var(--iv-brand)','stroke-width':2}));
+  pts.forEach((p,i)=>{ const before = i>=3 ? Math.min(pts[i-1][1],pts[i-2][1],pts[i-3][1]) : 0; if (before > 50000 && p[1] < before*0.6) { svg.append(el('circle',{cx:x(i),cy:y(p[1]),r:4,fill:'var(--iv-surface)',stroke:'var(--iv-brand)','stroke-width':2})); svg.append(el('text',{x:x(i)+6,y:y(p[1])-6},'compacted')); } });
+  const cross=el('line',{y1:T,y2:H-B,stroke:'var(--iv-line-strong)',visibility:'hidden'}); svg.append(cross);
+  const zone=el('rect',{x:L,y:T,width:W-L,height:H-B-T,fill:'transparent'}); svg.append(zone);
+  zone.onpointermove=e=>{ const r=svg.getBoundingClientRect(), px=(e.clientX-r.left)*(W/r.width); const i=Math.max(0,Math.min(pts.length-1,Math.round((px-L)/(W-L-8)*(pts.length-1)))); const p=pts[i];
+    cross.setAttribute('x1',x(i)); cross.setAttribute('x2',x(i)); cross.setAttribute('visibility','visible');
+    showTip(e, `Turn ${i+1} · ${new Date(p[0]).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`, [['Context',fmt(p[1]),'var(--iv-brand)'],['Output',fmt(p[2]),null],['Model',NAMES[p[3]],COLOR[p[3]]]]); };
+  zone.onpointerleave=()=>{cross.setAttribute('visibility','hidden'); hideTip();};
+  box.append(svg);
+}
+function render() {
+  segmented('range', RANGES, 'range'); segmented('measure', Object.entries(MEASURES).map(([k,v])=>[k,v[0]]), 'measure');
+  legend(); activeFilters(); const rs=rows(); tiles(rs); daily(rs); projects(rs); sessionList(); detail();
+}
+let rt; addEventListener('resize', ()=>{clearTimeout(rt); rt=setTimeout(render,150);});
+render();
+})();
+</script>
+</body></html>

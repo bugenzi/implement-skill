@@ -1,0 +1,14 @@
+[
+  { "skill": "implement", "prompt": "Add gift cards to the shop: buy one, pay with it, see what is left on it. It has to work in the cart, on the order page and in the monthly export." },
+  { "skill": "implement", "prompt": "Customers report that totals are sometimes one cent off. Nobody knows why. Find the cause and fix it, with a test that proves it." },
+  { "skill": "implement", "prompt": "Implement ticket SHOP-212: orders can have more than one delivery address, in the API, the web page and the mails." },
+  { "skill": "implement", "prompt": "Here is the error from production, please fix it: TypeError: Cannot read properties of undefined (reading 'cents') at total (src/cart.js:8). We could not reproduce it." },
+  { "skill": "implement", "prompt": "A colleague says every price in this code is checked before it is shown. Verify that claim and show the evidence." },
+  { "skill": "implement-babysit", "prompt": "Babysit https://github.com/example/shop/pull/64 until it can be merged." },
+  { "skill": "implement-babysit", "prompt": "Get PR 12 green, CI is failing and there are two review comments." },
+  { "skill": null, "prompt": "What does src/cart.js export?" },
+  { "skill": null, "prompt": "Rename the variable sum to total in src/cart.js." },
+  { "skill": null, "prompt": "Fix the typo in AGENTS.md: 'clok' should be 'clock'." },
+  { "skill": null, "prompt": "Write me a commit message for a change that adds a discount module." },
+  { "skill": null, "prompt": "Explain the difference between let and const in two sentences." }
+]

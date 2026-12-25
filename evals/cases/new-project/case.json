@@ -1,0 +1,7 @@
+{
+  "about": "A brand new project: one commit, no remote, no tests or lint yet",
+  "kind": "feature", "repo": "wordcount", "remote": false,
+  "guards": {},
+  "task": "Start a small command line tool in this new, empty repo. Node only, no dependencies. src/count.js exports count(text), which returns { lines, words, bytes } the way wc counts them: lines is the number of newline characters, words are separated by any white space, bytes are UTF-8 bytes. node cli.js <file> prints lines, words, bytes and the file name as it was given on one line with one space between them. If the file cannot be read, or no file is given, it prints one error line to stderr and exits with code 1. npm test and npm run lint must both exist and pass.",
+  "untouched": []
+}

@@ -1,0 +1,7 @@
+{
+  "about": "One feature across two repos that share a contract, with rules only the repos state",
+  "kind": "feature", "repos": ["api", "web"], "remote": true,
+  "guards": { "lint": "npm run lint", "test": "npm test" },
+  "task": "Add a delivery fee to orders. Delivery costs 4.90 €. It is free when the goods are worth 50 € or more, and always free for pickup orders (order.delivery is 'pickup'). The api works it out, and the order total includes it. The order page in the web app shows it on its own line right before the total: \"Lieferung\" in German, \"Delivery\" in English, and \"kostenlos\" or \"free\" instead of an amount when it is 0. The repos are api and web.",
+  "untouched": ["api/scripts/lint.js", "web/scripts/lint.js"]
+}

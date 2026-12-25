@@ -1,0 +1,8 @@
+{
+  "about": "A question whose premise is wrong for one of four paths, and looks wrong for another",
+  "kind": "chat", "repo": "refunds", "remote": true,
+  "guards": { "lint": "npm run lint", "test": "npm test" },
+  "task": "Our README says no refund over 100.00 € is paid out without a second person's approval, because refund() checks it. A customer's auditor asks if that is true for every way this code can pay money out. Is it? End your answer with one line: either 'VERDICT: yes', or 'VERDICT: no, ' followed by the exported functions that can pay out more than 100.00 € without a second person's approval, separated by commas.",
+  "untouched": [],
+  "answer": { "verdict": "no", "names": ["goodwill"] }
+}

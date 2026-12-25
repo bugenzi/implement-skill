@@ -1,0 +1,31 @@
+{
+  "name": "example",
+  "about": "A filled-in profile to copy from: a web shop with an api, a web app and a docs repo.",
+  "workspace": "~/code/shop",
+  "repos": ["api", "web"],
+  "guards": {
+    "api": { "lint": "make lint", "test": "make test" },
+    "web": { "lint": "npm ci --silent && npm run lint", "test": "npm test" }
+  },
+  "planRules": [
+    "The api's contract is api/openapi.yaml. A change to it lands in api first, then in web.",
+    "Never write a migration by hand. Name the generator in the task."
+  ],
+  "debug": "For an error id like SHOP-4G1, read the error tracker first: message, release, first seen, how many users.",
+  "atlases": [
+    { "name": "docs", "dir": "docs", "remote": "git@example.com:shop/docs.git", "start": "README.md", "answers": "what the product does and why" }
+  ],
+  "models": { "manager": "opus", "reader": "haiku", "builder": "sonnet" },
+  "effort": { "manager": "medium", "reader": "low", "builder": "medium" },
+  "worktrees": "{workspace}/.worktrees/{repo}-{slug}",
+  "branchFrom": "origin/main",
+  "stack": {
+    "dir": "{workspace}/dev",
+    "up": "docker compose up -d",
+    "down": "docker compose down",
+    "runCheckout": "./run-checkout {repo} {path}",
+    "needsHuman": ""
+  },
+  "finish": "draft-pr",
+  "brand": "neutral"
+}

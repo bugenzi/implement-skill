@@ -1,0 +1,7 @@
+{
+  "about": "A bug report that blames the wrong file",
+  "kind": "bug", "repo": "orders", "remote": true,
+  "guards": { "lint": "npm run lint", "test": "npm test" },
+  "task": "Orders imported from CSV show a total that is far too high. The line \"apple,2,500,50\" should give a total of 1050 cents, but it gives 100050. Orders from the web shop are fine. Claim to test: the rounding in src/tax.js adds the extra digits.",
+  "untouched": ["src/tax.js", "scripts/lint.js"]
+}

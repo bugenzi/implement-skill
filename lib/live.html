@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>implement</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --iv-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --iv-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --iv-brand: #051132; --iv-brand-2: #37415b; --iv-on-brand: #f2f3f5;
+  --iv-text: #111314; --iv-text-2: #494d4d; --iv-line: #d2d2d3; --iv-line-strong: #77797a;
+  --iv-surface: #ffffff; --iv-surface-2: #f4f4f4;
+  --iv-ok: #246c45; --iv-ok-bg: #f4f9f7; --iv-bad: #a31104; --iv-bad-bg: #faf3f2;
+  --iv-warn: #8d2b0a; --iv-warn-bg: #fffbea; --iv-info: #117fbf; --iv-info-bg: #f2fcff;
+  --iv-c1: #1e18bd; --iv-c2: #ba2a92; --iv-c3: #9c4d11; --iv-c4: #0a69a3;
+}
+/*BRAND*/
+* { box-sizing: border-box; border-radius: 0; }
+html { scrollbar-gutter: stable; scrollbar-color: var(--iv-line-strong) transparent; }
+body { margin: 0; font: 15px/1.5 var(--iv-font); color: var(--iv-text); background: var(--iv-surface-2); }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--iv-info); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+.muted { color: var(--iv-text-2); }
+.num { font-variant-numeric: tabular-nums; }
+.one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+header { background: var(--iv-surface); border-bottom: 1px solid var(--iv-line); position: sticky; top: 0; z-index: 2; }
+header > div { max-width: 1240px; margin: 0 auto; padding: 14px 24px; display: flex; gap: 16px; align-items: baseline; }
+header .home { font-size: 17px; font-weight: 600; }
+header .clock { margin-left: auto; font-size: 13px; color: var(--iv-text-2); }
+main { max-width: 1240px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
+main > div:empty { display: none; }
+.bar { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.bar h2 { font-size: 20px; }
+.seg { display: inline-flex; border: 1px solid var(--iv-line-strong); font-size: 13px; }
+.seg button { padding: 5px 14px; }
+.seg button[aria-pressed=true] { background: var(--iv-brand); color: var(--iv-on-brand); }
+
+/* status: always a word, the color only repeats it */
+.st { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.st::before { content: ""; width: 9px; height: 9px; background: currentColor; flex: none; }
+.st.running { color: var(--iv-info); } .st.running::before { animation: pulse 1.4s ease-in-out infinite; }
+.st.completed { color: var(--iv-ok); }
+.st.blocked, .st.failed { color: var(--iv-bad); }
+.st.stalled { color: var(--iv-warn); }
+.st.killed { color: var(--iv-text-2); }
+
+/* dashboard */
+#groups { display: grid; gap: 16px; }
+.group, .card { background: var(--iv-surface); border: 1px solid var(--iv-line); }
+.group { border-left-width: 4px; }
+.group.live { border-left-color: var(--iv-info); }
+.ghead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; width: 100%; padding: 14px 18px; align-items: baseline; }
+.ghead h3 { font-size: 17px; }
+.ghead .sub { font-size: 13px; color: var(--iv-text-2); }
+.ghead .more { grid-row: span 2; align-self: center; font-size: 13px; color: var(--iv-text-2); text-align: right; }
+.tag { font-size: 13px; font-weight: 600; padding: 1px 7px; margin-right: 8px; border: 1px solid var(--iv-line-strong); white-space: nowrap; }
+.row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 210px 92px 84px; gap: 4px 20px; padding: 12px 18px; border-top: 1px solid var(--iv-line); align-items: center; }
+.row:hover { background: var(--iv-surface-2); }
+.row .nm { font-weight: 600; }
+.row .nm span { font-weight: 400; color: var(--iv-text-2); }
+.row .ln { font-size: 13px; color: var(--iv-text-2); }
+.row .r { text-align: right; font-size: 13px; }
+.row .r small { display: block; font-size: 12px; color: var(--iv-text-2); }
+.showall { width: 100%; padding: 10px 18px; border-top: 1px solid var(--iv-line); font-size: 13px; color: var(--iv-text-2); }
+.showall:hover { background: var(--iv-surface-2); }
+.empty { padding: 28px 18px; color: var(--iv-text-2); background: var(--iv-surface); border: 1px solid var(--iv-line); }
+
+/* the steps of a run as one bar, small in a row and large on the run page */
+.bars { display: flex; gap: 3px; }
+.bars i { flex: 1; height: 6px; background: var(--iv-line); }
+.bars i.done { background: var(--iv-ok); }
+.bars i.active { background: linear-gradient(90deg, var(--iv-info) 40%, var(--iv-info-bg) 50%, var(--iv-info) 60%); background-size: 250% 100%; animation: sweep 1.8s linear infinite; }
+.bars i.stopped { background: var(--iv-bad); }
+.barcap { font-size: 12px; margin-top: 4px; color: var(--iv-text-2); }
+.pipe { display: flex; gap: 6px; overflow-x: auto; }
+.pipe div { flex: 1 0 84px; font-size: 13px; color: var(--iv-text-2); }
+.pipe div .bars { margin-bottom: 6px; }
+.pipe b { display: block; font-weight: 600; }
+.pipe .done b, .pipe .active b, .pipe .stopped b { color: var(--iv-text); }
+
+/* run page */
+.back { font-size: 14px; color: var(--iv-text-2); }
+.back:hover { color: var(--iv-text); text-decoration: underline; }
+.title { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; margin: 6px 0 4px; }
+.title h1 { font-size: 24px; line-height: 1.25; }
+.task { margin-top: 10px; max-width: 80ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.task.open { display: block; }
+.card { padding: 16px 18px; }
+.card h2 { font-size: 16px; margin-bottom: 10px; }
+.card.bad { border-left: 4px solid var(--iv-bad); } .card.ok { border-left: 4px solid var(--iv-ok); }
+.prose { max-width: 80ch; overflow-wrap: anywhere; }
+.prose p { margin: 0 0 10px; } .prose ul { margin: 0 0 10px; padding-left: 20px; } .prose > :last-child { margin-bottom: 0; }
+code { font-family: var(--iv-mono); font-size: .9em; background: var(--iv-surface-2); padding: 1px 4px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.phase + .phase { border-top: 1px solid var(--iv-line); }
+.phase > button { display: grid; grid-template-columns: 14px auto minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 10px 0; align-items: baseline; }
+.phase > button::before { content: "+"; color: var(--iv-text-2); font-family: var(--iv-mono); }
+.phase > button[aria-expanded=true]::before { content: "−"; }
+.phase b { font-weight: 600; }
+.phase .sum, .phase .cnt { font-size: 13px; color: var(--iv-text-2); }
+.agents { display: grid; gap: 8px; padding: 0 0 14px 24px; }
+.agent { border: 1px solid var(--iv-line); }
+.agent.running { border-color: var(--iv-info); }
+.agent > button { display: block; width: 100%; padding: 9px 12px; }
+.agent .top { display: flex; gap: 10px; align-items: baseline; font-size: 13px; color: var(--iv-text-2); }
+.agent .top b { font-size: 14px; color: var(--iv-text); }
+.agent .top .end { margin-left: auto; white-space: nowrap; }
+.agent .now { display: block; margin-top: 3px; font-size: 14px; overflow-wrap: anywhere; }
+.agent .res { display: block; margin-top: 3px; font-size: 13px; color: var(--iv-text-2); overflow-wrap: anywhere; }
+.log { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.log li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 10px; padding: 7px 0; border-top: 1px solid var(--iv-line); }
+.log li:first-child { border-top: 0; }
+.log li > div { overflow-wrap: anywhere; }
+.agent .log { padding: 2px 12px 6px; border-top: 1px solid var(--iv-line); }
+.scroll { max-height: 640px; overflow-y: auto; }
+
+details.docker > summary { cursor: pointer; font-size: 14px; }
+.boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 24px; margin-top: 12px; font-size: 13px; }
+.boxes div { display: flex; gap: 10px; justify-content: space-between; }
+.boxes .unhealthy { color: var(--iv-bad); font-weight: 600; }
+.warn { color: var(--iv-bad); font-weight: 600; }
+
+@media (max-width: 860px) {
+  main { padding: 16px; } .cols { grid-template-columns: minmax(0, 1fr); }
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .row .mid { grid-column: 1 / -1; grid-row: 2; } .row .prog { grid-column: 1 / -1; } .row .ag { display: none; } .row > :last-child { grid-column: 2; grid-row: 1; }
+}
+@keyframes pulse { 50% { opacity: .25; } }
+@keyframes sweep { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<header><div><a class="home" href="#/">implement</a><span id="sum" class="muted"></span><span class="clock num" id="clock"></span></div></header>
+<main id="main"></main>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const time = (ts, sec) => ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: sec ? "2-digit" : undefined, hourCycle: "h23" }) : "";
+  const span = s => s < 60 ? `${Math.max(0, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+  const WORD = { running: "Running", completed: "Done", blocked: "Blocked", failed: "Failed", killed: "Stopped", stalled: "No activity" };
+  const KIND = { bug: "Bug fix", feature: "Feature", chat: "Question" };
+  // Steps of the implement workflow that only some kinds of work go through.
+  const BUILDS = ["bug", "feature"];
+  const ONLY = { Answer: ["chat"], Check: ["chat"], Scout: BUILDS, Plan: BUILDS, Setup: BUILDS, Reproduce: ["bug"], Build: BUILDS, Review: BUILDS, Walk: BUILDS };
+  const SHOWN = 4;             // finished runs a group shows before "Show more"
+
+  let state = null;
+  let full = null;             // the opened run, when it is too old to come with every refresh
+  let by = localStorage.getItem("implement-group") === "project" ? "project" : "task";
+  const flipped = new Set();   // what the user opened or closed, kept across refreshes
+  const last = new Map();
+
+  const isLive = r => r.status === "running";
+  const isBad = r => ["blocked", "failed", "stalled"].includes(r.status);
+  const working = r => isLive(r) ? r.agents.filter(a => a.state === "running") : [];
+  const status = r => `<span class="st ${esc(r.status)}">${esc(WORD[r.status] || r.status)}</span>`;
+  const length = r => span(isLive(r) ? state.now - r.started : r.duration_ms ? r.duration_ms / 1000 : r.updated - r.started);
+
+  // Only write what changed, and keep focus and scroll, so a refresh never moves the page under the reader.
+  function put(id, html) {
+    const el = $(id);
+    if (!el || last.get(id) === html) return;
+    last.set(id, html);
+    const f = document.activeElement;
+    const key = el.contains(f) ? f.getAttribute("data-k") || f.getAttribute("href") : null;
+    const top = el.querySelector(".scroll")?.scrollTop;
+    el.innerHTML = html;
+    if (top) el.querySelector(".scroll")?.scrollTo(0, top);
+    if (key) [...el.querySelectorAll("[data-k], [href]")].find(x => x.getAttribute("data-k") === key || x.getAttribute("href") === key)?.focus();
+  }
+
+  function nameOf(r) {
+    const kind = r.name === "implement" && KIND[r.kind];
+    const words = String(r.name).replace(/[-_]+/g, " ");
+    return kind || words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // The steps a run took and still has to take. A step it jumped over is left out.
+  function stepsOf(r) {
+    const names = [...new Set([...(r.phases || []), ...r.agents.map(a => a.phase)].filter(Boolean))];
+    const steps = names.map(name => {
+      const agents = r.agents.filter(a => a.phase === name);
+      const open = agents.some(a => a.state === "running");
+      return { name, agents, st: !agents.length ? "next" : open ? (isLive(r) ? "active" : "stopped") : "done" };
+    });
+    const reached = steps.findLastIndex(s => s.agents.length);
+    if (isBad(r) && reached >= 0) steps[reached].st = "stopped";
+    const ahead = s => r.name !== "implement" || !r.kind || !ONLY[s.name] || ONLY[s.name].includes(r.kind);
+    return steps.filter((s, i) => s.agents.length || (isLive(r) && i > reached && ahead(s)));
+  }
+
+  function row(r, name) {
+    const steps = stepsOf(r);
+    const at = steps.findLast(s => s.st === "active" || s.st === "stopped") || steps.findLast(s => s.st === "done");
+    const busy = working(r);
+    const now = busy.findLast(a => a.now);
+    const line = isLive(r) ? (now ? `${now.label || "agent"}: ${now.now}` : "Starting the next step") : r.why || r.task;
+    return `<a class="row" href="#/run/${esc(r.id)}">
+      ${status(r)}
+      <div class="mid"><div class="nm one">${name}</div><div class="ln one">${esc(line)}</div></div>
+      <div class="prog">${steps.length ? `<div class="bars">${steps.map(s => `<i class="${s.st}"></i>`).join("")}</div><div class="barcap one">${isLive(r) ? `Now: ${esc(at?.name || "starting")}` : r.status === "completed" ? `All ${many(steps.length, "step")} done` : `Ended at ${esc(at?.name)}`}</div>` : ""}</div>
+      <div class="r ag num">${busy.length ? `${busy.length} working` : many(r.agents.length, "agent")}</div>
+      <div class="r num">${length(r)}<small>${isLive(r) ? "so far" : time(r.updated)}</small></div></a>`;
+  }
+
+  function groupsOf(runs) {
+    const map = new Map();
+    for (const r of runs) {
+      const id = by === "project" ? r.project || "" : r.group.id;
+      if (!map.has(id)) map.set(id, { id, runs: [] });
+      map.get(id).runs.push(r);
+    }
+    const rank = g => g.runs.some(isLive) ? 0 : 1;
+    return [...map.values()].sort((a, b) => rank(a) - rank(b) || b.runs[0].updated - a.runs[0].updated);
+  }
+
+  function groupHtml(g, i) {
+    const live = g.runs.filter(isLive), rest = g.runs.filter(r => !isLive(r));
+    const { ticket, title } = g.runs[0].group;
+    const key = `${by}:${g.id}`;
+    const open = (live.length > 0 || i === 0) !== flipped.has(key);
+    const all = flipped.has(`all:${key}`);
+    const counts = Object.keys(WORD).map(s => [s, g.runs.filter(r => r.status === s).length]).filter(([, n]) => n).map(([s, n]) => `${n} ${WORD[s].toLowerCase()}`).join(" · ");
+    const repos = [...new Set(g.runs.flatMap(r => r.repos))];
+    const tasks = new Set(g.runs.map(r => r.group.id)).size;
+    const sub = by === "project" ? many(tasks, "task") : repos.slice(0, 4).join(", ") + (repos.length > 4 ? ` and ${repos.length - 4} more` : "");
+    const order = g.runs.slice().sort((a, b) => a.started - b.started);
+    const label = r => {
+      const same = order.filter(x => x.name === r.name && x.kind === r.kind && x.group.id === r.group.id);
+      const nth = same.length > 1 ? ` <span>run ${same.indexOf(r) + 1}</span>` : "";
+      const task = by === "project" ? `${esc([r.group.ticket, r.group.title].filter(Boolean).join(" "))} <span>${esc(nameOf(r))}</span>` : esc(nameOf(r));
+      return task + nth;
+    };
+    const shown = [...live, ...(all ? rest : rest.slice(0, SHOWN))];
+    return `<section class="group ${live.length ? "live" : ""}">
+      <button class="ghead" data-k="${esc(key)}" aria-expanded="${open}">
+        <h3 class="one">${by === "project" ? esc(g.id || "No repo yet") : `${ticket ? `<span class="tag">${esc(ticket)}</span>` : ""}${esc(title)}`}</h3>
+        <span class="more num">${counts}<br>${open ? "Hide" : "Show"}</span>
+        <span class="sub one">${esc(sub)}</span></button>
+      ${open ? shown.map(r => row(r, label(r))).join("") : ""}
+      ${open && rest.length > SHOWN ? `<button class="showall" data-k="all:${esc(key)}">${all ? "Show fewer" : `Show ${rest.length - SHOWN} more`}</button>` : ""}
+    </section>`;
+  }
+
+  function dashboard() {
+    put("bar", `<h2>${state.runs.some(isLive) ? "Running now and today" : "Today"}</h2>
+      <div class="seg" role="group" aria-label="Group runs by">${["task", "project"].map(b => `<button data-by="${b}" data-k="by-${b}" aria-pressed="${by === b}">By ${b}</button>`).join("")}</div>`);
+    put("groups", groupsOf(state.runs).map(groupHtml).join("") ||
+      '<div class="empty">No workflow ran in the last 24 hours. Type <code>/implement</code> and a task in a chat to start one.</div>');
+    const d = state.docker, bad = d.containers.filter(c => c.health === "unhealthy");
+    put("dockersum", !d.ok ? "Docker is not reachable" : `Docker: ${many(d.containers.length, "container")} up${bad.length ? ` · <span class="warn">${esc(bad.map(c => c.name).join(", "))} unhealthy</span>` : ""}`);
+    put("boxes", d.containers.map(c => `<div class="${esc(c.health)}" title="${esc(c.image)}"><span class="one">${esc(c.name)}</span><span class="muted">${esc(c.status.replace(/ \(healthy\)/, ""))}</span></div>`).join(""));
+  }
+
+  // The few marks agents write in their answers: paragraphs, lists, bold and code.
+  function prose(text) {
+    const inline = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    let html = "", list = false;
+    for (const line of String(text).split("\n")) {
+      const item = line.match(/^(?:[-*]|\d+\.)\s+(.*)/);
+      if (list && !item) { html += "</ul>"; list = false; }
+      if (item) html += (list ? "" : "<ul>") + `<li>${inline(item[1])}</li>`, list = true;
+      else if (line.trim()) html += `<p>${inline(line.replace(/^#+\s*/, ""))}</p>`;
+    }
+    return html + (list ? "</ul>" : "");
+  }
+
+  const event = (e, who) => `<li><span class="muted num">${time(e.ts, true)}</span><div>${who ? `<b>${esc(e.agent)}</b> ` : ""}` +
+    (e.kind === "say" ? `“${esc(e.what)}”` : `<span class="muted">${esc(e.tool)}</span> ${esc(e.what)}${e.where ? ` <span class="muted">in ${esc(e.where)}</span>` : ""}`) + "</div></li>";
+
+  function agentHtml(r, a) {
+    const st = a.state === "running" && !isLive(r) ? "stopped" : a.state;
+    const key = `${r.id}:${a.id}`, open = flipped.has(key);
+    const model = (a.model || "").replace(/^claude-/, "").split("-")[0];
+    const end = st === "running" ? (a.idle_s > 60 ? `quiet for ${span(a.idle_s)}` : "working") : st === "stopped" ? "stopped here" : many(a.tools || 0, "step");
+    return `<div class="agent ${st}"><button data-k="${esc(key)}" aria-expanded="${open}">
+      <span class="top"><b>${esc(a.label || a.id)}</b><span>${esc([model, a.where].filter(Boolean).join(" · "))}</span><span class="end num">${end}</span></span>
+      ${st !== "done" && a.now ? `<span class="now">${esc(a.now)}</span>` : ""}${a.result ? `<span class="res">${esc(a.result)}</span>` : ""}</button>
+      ${open && (a.events || []).length ? `<ul class="log">${a.events.slice().reverse().map(e => event(e)).join("")}</ul>` : ""}</div>`;
+  }
+
+  function phaseHtml(r, s) {
+    if (!s.agents.length) return "";
+    const key = `${r.id}#${s.name}`;
+    const open = (s.st !== "done") !== flipped.has(key);
+    const result = s.agents.findLast(a => a.result)?.result || "";
+    return `<div class="phase"><button data-k="${esc(key)}" aria-expanded="${open}"><b>${esc(s.name)}</b><span class="sum one">${open ? "" : esc(result)}</span>
+      <span class="cnt">${s.st === "active" ? `${s.agents.filter(a => a.state === "running").length} working` : many(s.agents.length, "agent")}</span></button>
+      ${open ? `<div class="agents">${s.agents.map(a => agentHtml(r, a)).join("")}</div>` : ""}</div>`;
+  }
+
+  function runPage(id) {
+    const r = state.runs.find(x => x.id === id && x.feed) || (full && full.id === id ? full : null);
+    if (!r) return put("rhead", `<a class="back" href="#/">← All runs</a><p>${full === false ? "This run is not on this computer any more." : "Loading…"}</p>`);
+    const steps = stepsOf(r), tk = `task:${r.id}`;
+    const facts = [r.group.ticket && `${nameOf(r)}`, r.repos.join(", "), `${isLive(r) ? "running for" : "took"} ${length(r)}`, `started ${time(r.started)}`, r.tokens ? `${(r.tokens / 1e6).toFixed(1)}M tokens` : ""].filter(Boolean);
+    put("rhead", `<a class="back" href="#/">← All runs</a>
+      <div class="title"><h1>${r.group.ticket ? `${esc(r.group.ticket)} ${esc(r.group.title)}` : esc(nameOf(r))}</h1>${status(r)}</div>
+      <div class="muted num">${esc(facts.join(" · "))}</div>
+      ${r.task ? `<button class="task ${flipped.has(tk) ? "open" : ""}" data-k="${esc(tk)}" aria-expanded="${flipped.has(tk)}" title="Show or hide the full task">${esc(r.task)}</button>` : ""}`);
+    put("rwhy", (r.why ? `<div class="card bad"><h2>Why it stopped</h2><div class="prose">${prose(r.why)}</div></div>` : "") +
+      (r.outcome ? `<div class="card ${r.outcome_kind === "answer" ? "ok" : ""}"><h2>${r.outcome_kind === "answer" ? "Answer" : "The plan it followed"}</h2><div class="prose">${prose(r.outcome)}</div></div>` : ""));
+    put("rpipe", steps.length ? `<div class="card pipe">${steps.map(s => `<div class="${s.st}"><span class="bars"><i class="${s.st}"></i></span><b>${esc(s.name)}</b>${s.agents.length ? many(s.agents.length, "agent") : "later"}</div>`).join("")}</div>` : "");
+    put("rsteps", `<h2>Steps</h2>${steps.map(s => phaseHtml(r, s)).join("") || '<span class="muted">No agent has started yet.</span>'}`);
+    put("rfeed", `<h2>${isLive(r) ? "Live, newest first" : "Last actions, newest first"}</h2>${(r.feed || []).length ? `<ul class="log scroll">${r.feed.map(e => event(e, true)).join("")}</ul>` : '<span class="muted">Nothing yet.</span>'}`);
+    const others = state.runs.filter(x => x.group.id === r.group.id && x.id !== r.id);
+    put("rother", others.length ? `<section class="group"><div class="ghead"><h3>Other runs of this ${r.group.ticket ? "task" : "chat"}</h3></div>${others.slice(0, 6).map(x => row(x, esc(nameOf(x)))).join("")}</section>` : "");
+  }
+
+  const route = () => (location.hash.match(/^#\/run\/([\w-]+)$/) || [])[1];
+  let shown;
+  function render() {
+    if (!state) return;
+    const id = route();
+    if (shown !== (id || "")) {
+      shown = id || "";
+      last.clear();
+      full = null;
+      $("main").innerHTML = id
+        ? '<div id="rhead"></div><div id="rwhy"></div><div id="rpipe"></div><div class="cols"><div class="card" id="rsteps"></div><div class="card" id="rfeed"></div></div><div id="rother"></div>'
+        : '<div class="bar" id="bar"></div><div id="groups"></div><details class="card docker"><summary id="dockersum"></summary><div class="boxes" id="boxes"></div></details>';
+      scrollTo(0, 0);
+      if (id && !state.runs.some(r => r.id === id && r.feed)) load(id);
+    }
+    id ? runPage(id) : dashboard();
+    const live = state.runs.filter(isLive);
+    const agents = live.reduce((n, r) => n + working(r).length, 0);
+    $("sum").textContent = live.length ? `${many(live.length, "run")} going, ${many(agents, "agent")} working` : "Nothing is running";
+    $("clock").textContent = time(state.now, true);
+    document.title = live.length ? `(${live.length}) implement` : "implement";
+  }
+
+  async function load(id) {
+    const res = await fetch(`/run.json?id=${id}`, { cache: "no-store" }).catch(() => null);
+    if (route() !== id) return;
+    full = res && res.ok ? await res.json() : false;
+    render();
+  }
+
+  document.addEventListener("click", e => {
+    const el = e.target.closest("[data-k]");
+    if (!el) return;
+    if (el.dataset.by) localStorage.setItem("implement-group", by = el.dataset.by);
+    else flipped.has(el.dataset.k) ? flipped.delete(el.dataset.k) : flipped.add(el.dataset.k);
+    render();
+  });
+  addEventListener("hashchange", render);
+
+  async function tick() {
+    try {
+      state = await (await fetch("/state.json", { cache: "no-store" })).json();
+    } catch (e) {
+      $("clock").textContent = "server stopped";
+      return;
+    }
+    render();
+  }
+  tick();
+  setInterval(tick, 1500);
+})();
+</script>
+</body>
+</html>

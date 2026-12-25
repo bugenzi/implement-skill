@@ -1,0 +1,6 @@
+{
+  "name": "wordcount",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test", "lint": "node --check cli.js && node --check src/count.js" }
+}

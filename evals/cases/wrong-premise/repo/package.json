@@ -1,0 +1,6 @@
+{
+  "name": "refunds",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test", "lint": "node --check src/refunds.js && node --check src/bulk.js && node --check src/retry.js && node --check src/goodwill.js" }
+}
