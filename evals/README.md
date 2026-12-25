@@ -33,7 +33,7 @@ A question is graded on the last line of its answer. A wrong first answer is fin
 - The last measured version, `1b119fe6`, was ok in 5 of 5 cases.
 - One plain agent without the skill was ok in 10 of 10 runs of the same five cases, about two and a half times faster and with about a fifth of the tokens. **On small tasks the skill costs more and gives nothing extra.**
 - Most cells are one or two runs. That is a hint, not proof.
-- Not measured yet: the current version (its texts changed since `1b119fe6`), `many-places`, `wrong-premise`, and the triggers.
+- Not measured yet: the current version (its steps and texts changed since `1b119fe6`), `many-places`, `wrong-premise`, and the triggers.
 
 ## Run them
 

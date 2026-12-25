@@ -271,8 +271,8 @@ check "profile string parsed"  bash -c "$(declare -f wf); KIT='$KIT'; wf string-
 check "manager stop blocks"    bash -c "$(declare -f wf); KIT='$KIT'; wf manager-stops | jq -e '.status == \"blocked\" and (.calls | index(\"repro-2\") == null)'"
 check "null result blocks"     bash -c "$(declare -f wf); KIT='$KIT'; wf atlas-null | jq -e '.status == \"blocked\"'"
 check "dirty worktree blocks"  bash -c "$(declare -f wf); KIT='$KIT'; wf dirty-worktree | jq -e '.status == \"blocked\" and (.reason | test(\"uncommitted\"))'"
-check "tasks run in order"     bash -c "$(declare -f wf); KIT='$KIT'; wf all-pass | jq -e '.status == \"done\" and ((.calls | index(\"guard:r1#1\")) < (.calls | index(\"read:r2#2\")))'"
-check "failed guards block"    bash -c "$(declare -f wf); KIT='$KIT'; wf guard-fails | jq -e '.status == \"blocked\" and (.calls | index(\"read:r2#2\") == null)'"
+check "tasks run in order"     bash -c "$(declare -f wf); KIT='$KIT'; wf all-pass | jq -e '.status == \"done\" and ((.calls | index(\"guard:r1#1\")) < (.calls | index(\"test:r2#2\")))'"
+check "failed guards block"    bash -c "$(declare -f wf); KIT='$KIT'; wf guard-fails | jq -e '.status == \"blocked\" and (.calls | index(\"test:r2#2\") == null)'"
 check "review fix round once"  bash -c "$(declare -f wf); KIT='$KIT'; wf review-fails | jq -e '.status == \"blocked\" and ([.calls[] | select(. == \"review\")] | length == 2)'"
 check "erroring test blocks"   bash -c "$(declare -f wf); KIT='$KIT'; wf test-errors | jq -e '.status == \"blocked\" and (.reason | test(\"errors\"))'"
 check "erroring test gets one retry" bash -c "$(declare -f wf); KIT='$KIT'; wf test-errors-once | jq -e '.status == \"done\" and .retrySeesError'"
@@ -287,12 +287,24 @@ check "a fixed guard problem is a signal"  W guard-fixed '.status == "done" and 
 check "baseline comes before the repro test" W bug '.status == "done" and ([.calls[] | select(test("^(baseline:r1|repro$)"))] == ["baseline:r1", "repro"])'
 check "a silent baseline is no clean one"  W baseline-null '.baseline.r1[0] | test("could not run")'
 check "broken by the review fix is reported" W review-fix-breaks '.status == "blocked" and .results[0].guards == false and ([.signals[].text] | any(test("new lint at b.js:2")))'
-check "only a read and a baseline overlap" W all-pass '.together == ["read:r1#1 + baseline:r1", "read:r2#2 + baseline:r2"]'
+check "nothing runs while files change" W all-pass '.together == []'
+check "the full tests run once per repo, not per task" W four-in-one-repo '.status == "done" and .fullRuns == ["baseline:r1", "guard:r1#4", "guard:r1#4"] and .lintRuns == ["guard:r1#1", "guard:r1#2", "guard:r1#3"]'
+check "every task ends with the full result" W four-in-one-repo '[.results[] | .guards and .full] == [true, true, true, true]'
+check "red full tests count for every task" W full-tests-fail '.status == "blocked" and (.reason | test("old test broke")) and ([.results[].guards] | any | not)'
+check "a repo with tests and no lint"      W only-tests '.status == "done"'
+check "the code is read once, builders get the notes" W all-pass '.withoutNotes == [] and .knowsEarlierTasks and ([.calls[] | select(startswith("read:"))] == [])'
+check "the bug's test writer gets the notes" W bug '.withoutNotes == []'
+check "the reviewer is shown new files"   W new-file-read-later '.reviews[0] | contains("- r1/src/new.js (new)") and contains("does not show new files")'
+check "a missed new file is asked for again" W new-file-read-later '.status == "done" and (.reviews | length == 2) and (.reviews[1] | contains("did not read r1/src/new.js, r2/src/new.js")) and (.calls | index("review-gate") != null)'
+check "a file nobody reviewed blocks"      W new-file-missed '.status == "blocked" and (.reason | test("r1/src/new.js")) and (.calls | index("review-gate") == null)'
+check "fix without a finding is no pass"   W fix-without-finding '.status == "blocked" and (.reason | test("names no finding")) and (.calls | index("review-gate") == null)'
+check "an unclear review gets one more try" W fix-without-finding-once '.status == "done" and (.reviews | length == 2)'
+check "ok with findings still gets them fixed" W ok-with-findings '.status == "done" and (.calls | index("review-fixes") != null) and (.reviews | length == 3)'
 check "a plan outside the profile's repos blocks" W outside-repo '.status == "blocked" and (.reason | test("r2")) and (.calls | index("worktrees") == null)'
 check "agents are told which repos count" W all-repos-named '.status == "done" and .scopeInPlan'
 check "no docs repo is no gap"             W no-atlas '.status == "done" and ([.signals[] | select(.kind == "atlas")] | length == 0)'
 check "the reviewer knows what was asked" W all-pass '.reviewSees | length == 4'
-check "readers are told to only read" bash -c "$(declare -f wf); KIT='$KIT'; wf all-pass | jq -e '.readersOnlyRead'"
+check "the scout is told to only read" W all-pass '.scoutOnlyReads'
 check "old failures are reported" bash -c "$(declare -f wf); KIT='$KIT'; wf all-pass | jq -e '.baseline == {r1:[\"old lint at x.py:3\"],r2:[\"old lint at x.py:3\"]}'"
 check "a guard that cannot run is a signal" bash -c "$(declare -f wf); KIT='$KIT'; wf broken-lint | jq -e '[.signals[] | select(.kind == \"guard\" and (.text | test(\"could not run\")))] | length == 2'"
 check "baseline reaches guard" bash -c "$(declare -f wf); KIT='$KIT'; wf all-pass | jq -e '.baselineInGuard and ([.calls[] | select(startswith(\"baseline:\"))] | length == 2)'"

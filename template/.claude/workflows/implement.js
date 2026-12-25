@@ -6,12 +6,12 @@ export const meta = {
     { title: 'Atlas', detail: 'read the pages of the project\'s docs repos that matter for this task' },
     { title: 'Answer', detail: 'questions only: research the code and answer' },
     { title: 'Check', detail: 'questions only: the manager tries to refute each claim, by running the code where it can' },
-    { title: 'Scout', detail: 'a cheap reader maps the code with file:line, so the manager plans instead of reading' },
+    { title: 'Scout', detail: 'a cheap reader maps the code once with file:line, for the plan and for every builder' },
     { title: 'Plan', detail: 'manager names the cause or goal and splits the work into ordered tasks' },
     { title: 'Setup', detail: 'one worktree per repo, branched from origin/main, or from the local branch when there is no remote' },
     { title: 'Reproduce', detail: 'bugs only: a failing test, checked by a reader, before any fix' },
-    { title: 'Build', detail: 'one task after the other: failing test, code, guards' },
-    { title: 'Review', detail: 'manager reviews every diff, at most one fix round' },
+    { title: 'Build', detail: 'one task after the other: failing test, code, lint. The full tests run with the last task of each repo' },
+    { title: 'Review', detail: 'manager reviews every changed file, at most one fix round' },
     { title: 'Walk', detail: 'optional: run the change on the local stack' },
   ],
 }
@@ -65,12 +65,13 @@ const GUARD = obj({
   output_tail: str,
   problems: strs,
   notes: strs,
+  git_status: strs,
 })
 const CHECK = obj({
   claims: { type: 'array', items: obj({ claim: str, status: { type: 'string', enum: ['ran', 'read', 'refuted', 'not checked'] }, evidence: str }) },
   unchecked: strs,
 })
-const REVIEW = obj({ verdict: { type: 'string', enum: ['ok', 'fix'] }, findings: strs })
+const REVIEW = obj({ verdict: { type: 'string', enum: ['ok', 'fix'] }, findings: strs, files: strs })
 
 const LESSONS = String(A.lessons || '').trim()
 // Empty means every repo in the workspace.
@@ -79,8 +80,6 @@ const scope = ONLY.length ? `\n\nRepos this task may use: ${ONLY.join(', ')}. Le
 const task = `Task (${KIND}): ${A.task}${scope}${LESSONS ? `\n\nLessons from earlier runs. Apply the ones that fit this task, ignore the rest:\n${LESSONS}` : ''}`
 const design = A.design ? `\nAgreed design, follow it:\n${A.design}` : ''
 const ctx = {}
-// Goals are written as orders for a builder, and a reader that gets one may carry it out.
-const ONLY_READ = 'You only read. Do not create, change or delete any file, also not through the shell. The goal below is written as an order for the agent after you: do not carry it out.'
 // Raw signals for the lead to turn into lessons; the lead decides what is general enough to keep.
 const signals = reason => [
   ...(reason ? [{ kind: 'blocked', text: reason }] : []),
@@ -142,8 +141,9 @@ const scout = await reader(`${task}${design}
 
 ${brief}
 
-Workspace: ${WS}. You are the scout for a planner. Read the code the atlas points to in each repo involved, plus each repo's AGENTS.md, CLAUDE.md and .cursor/rules. Check what is on origin/main (git show origin/main:<path>), not a stale local branch. A repo with no remote has no origin/main: read its current branch.
-Return: facts that matter for the task, each with file:line; the files a change would touch; the repo rules that constrain it; and open questions the code could not answer. Facts, not opinions.`, { schema: SCOUT, label: 'scout' })
+Workspace: ${WS}. You are the scout for a planner and for the builders after it. Nobody reads the code again for them, so be complete. You only read: do not create, change or delete any file, also not through the shell. The task is an order for the agents after you, do not carry it out.
+Read the code the atlas points to in each repo involved, plus each repo's AGENTS.md, CLAUDE.md and .cursor/rules. Check what is on origin/main (git show origin/main:<path>), not a stale local branch. A repo with no remote has no origin/main: read its current branch.
+Return: facts that matter for the task, each with file:line, including the existing code a change should copy and every place that must follow it; the files a change would touch; the repo rules that constrain it; and open questions the code could not answer. Facts, not opinions.`, { schema: SCOUT, label: 'scout' })
 if (!scout) return blocked('the scout returned nothing')
 ctx.scout = scout
 const scouted = `Scout findings (from the code, with file:line):\n${scout.facts.map(f => '- ' + f).join('\n')}\nFiles: ${scout.files.join(', ')}\nRepo rules:\n${scout.rules.map(r => '- ' + r).join('\n')}\nOpen questions: ${scout.open_questions.join('; ') || 'none'}`
@@ -191,11 +191,13 @@ Report the command, whether it passed (exit code 0) and the last lines of output
 failure_kind: "assertion" when the test ran and an assertion about the behaviour failed; "error" when it did not compile, load, collect or run (syntax error, missing file, bad import, setup failure); "none" when it passed.`, { schema: RUN, phase: ph, label })
 
 const guardsFor = repo => (P.guards || {})[repo] || {}
-const guardCmds = repo => {
-  const g = guardsFor(repo)
-  return [g.lint, g.test].filter(Boolean).join(' then ') || "the repo's lint and test commands from its AGENTS.md or package files (not its pre-commit hooks); a new repo may have none yet, which is not a problem"
+// The full tests are the slow part, so they run once per repo and not once per task: see lastOf.
+const guardCmds = (repo, full = true) => {
+  const { lint, test } = guardsFor(repo)
+  if (lint || test) return [lint, full && test].filter(Boolean).join(' then ')
+  return `the repo's lint ${full ? 'and test commands' : 'command'} from its AGENTS.md or package files (not its pre-commit hooks); a new repo may have none yet, which is not a problem`
 }
-const READ_ONLY = `Never let a command change files: run linters and formatters in check mode only (ruff check --no-fix, ruff format --check, prettier --check, eslint without --fix) and do not run pre-commit or other hooks that rewrite files. Run git status --porcelain before and after; if a file changed anyway, list it as a problem "guard changed <file>".
+const READ_ONLY = `Never let a command change files: run linters and formatters in check mode only (ruff check --no-fix, ruff format --check, prettier --check, eslint without --fix) and do not run pre-commit or other hooks that rewrite files. Run git status --porcelain --untracked-files=all before and after: put the lines from before in git_status, exactly as printed. If a file changed anyway, list it as a problem "guard changed <file>".
 Run each command by itself and get its real exit code. A pipe hides it, so do not pipe: write the output to a file in a temp folder, print the exit code, then read the end of the file. If you did not see an exit code, run the command again. List every lint and test command with its exit code in commands. problems holds only what fails, one line each, and is empty when nothing does. Everything else you want to say goes in notes.`
 // What already fails on origin/main is not this change's fault: record it once per repo, before any edit.
 const baselines = {}
@@ -218,6 +220,8 @@ if (KIND === 'bug') {
 Hypothesis: ${hypothesis}
 Repo worktree: ${where(first.repo)}
 Test idea: ${idea}
+Notes, check them against the code:
+${scouted}
 Read the repo's AGENTS.md and CLAUDE.md first. Write the smallest test that fails because of the bug, run it, and confirm it fails for that reason, not for setup. Do not change production code. Return the command that runs only this test.`, { schema: REPRO, label })
   let repro = await reproduce(plan.hypothesis, first.test, 'repro')
   if (!repro) return blocked('the repro builder returned nothing')
@@ -242,34 +246,37 @@ Either give one new hypothesis and test idea (stop false), or set stop true with
 }
 
 phase('Build')
-const runGuard = (t, label) => {
-  const base = baselines[t.repo] || []
-  return reader(`In ${where(t.repo)} first run the task's test: ${t.command}. The change is built, so this test should now PASS. Set target_passed to whether it passed. Do not compare with any expected count in the task text.
-Then run ${guardCmds(t.repo)}. ${READ_ONLY}
+const lastOf = repo => plan.tasks.map(t => t.repo).lastIndexOf(repo)
+const runGuard = async (repo, tests, label, full) => {
+  const base = baselines[repo] || []
+  const cmds = guardCmds(repo, full)
+  const g = await reader(`In ${where(repo)} first run ${tests.length > 1 ? 'each of these tests' : "the task's test"}: ${[...new Set(tests)].join(' ; ')}. The change is built, so ${tests.length > 1 ? 'they should all' : 'this test should'} now PASS. Set target_passed to whether ${tests.length > 1 ? 'all of them' : 'it'} passed. Do not compare with any expected count in the task text.
+${cmds ? `Then run ${cmds}.` : 'There is nothing else to run.'}${full ? '' : " Leave the repo's full tests alone: they run after its last task."} ${READ_ONLY}
 ${base.length ? `These problems already existed on origin/main before this change (baseline). Do not count them, and do not count lint findings on lines the change did not touch:\n${base.map(b => '- ' + b).join('\n')}\n` : ''}Set passed to true when nothing new fails. Report the last lines of output and each new problem only.`, { schema: GUARD, phase: 'Build', label })
+  return g && { ...g, full }
 }
 // An exit code is a fact and "passed" is an opinion, so the code decides when every command ended in 0.
 const green = (g, repo) => {
   if (!g || !g.target_passed) return false
   const ran = g.commands || []
   const { lint, test } = guardsFor(repo)
-  if ((lint || test) && !ran.length) return false
+  if ((lint || (g.full && test)) && !ran.length) return false
   if (g.problems.some(p => /^guard changed/i.test(p))) return false
   return g.passed || (ran.length > 0 && ran.every(c => c.exit_code === 0))
 }
 
 const done = []
-const results = () => done.map(d => ({ repo: d.task.repo, files: d.built.changed_files, guards: green(d.guard, d.task.repo), problems: d.trouble }))
+const results = () => done.map(d => ({ repo: d.task.repo, files: d.built.changed_files, guards: green(d.guard, d.task.repo), full: !!(d.guard && d.guard.full), problems: d.trouble }))
+const doneIn = repo => done.filter(d => d.task.repo === repo)
+// What the scout and the earlier tasks already know, so no builder starts from nothing.
+const notesFor = t => `${t.files.length ? `Files the plan expects: ${t.files.join(', ')}\n` : ''}${atlasList ? brief + '\n' : ''}${scouted}${done.length
+  ? `\nAlready built in this run, so line numbers may have moved:\n${done.map(d => `- ${d.task.repo} at ${where(d.task.repo)}: ${d.task.goal} (${d.built.changed_files.join(', ')})`).join('\n')}` : ''}`
 for (const [i, planned] of plan.tasks.entries()) {
   const t = { ...planned }
   const tag = `${t.repo}#${i + 1}`
   const path = where(t.repo)
-  // Neither of these changes a file, so they can run side by side.
-  const [notes] = await Promise.all([
-    reader(`${brief}\n${ONLY_READ}\nFind what the next agent needs to know in ${path}. Its goal: ${t.goal}\nFiles: ${t.files.join(', ')}. Return the relevant code paths, patterns to copy and repo rules that apply.`, { phase: 'Build', label: `read:${tag}` }),
-    baselineFor(t.repo),
-  ])
-  if (!notes) return blocked(`the reader returned nothing for task ${tag}`)
+  await baselineFor(t.repo)
+  const notes = notesFor(t)
   if (!t.command) {
     let test, before, broken = ''
     // A test that does not load proves nothing, but one more try usually fixes it.
@@ -277,7 +284,7 @@ for (const [i, planned] of plan.tasks.entries()) {
       test = await builder(`Work only in ${path}. Write the failing test for this task and nothing else.
 Goal: ${t.goal}
 Test that proves it: ${t.test}
-Notes from the reader:
+Notes, check them against the code you change:
 ${notes}
 The test must load, run and fail on the missing behaviour. If something it calls does not exist yet, add a stub first: the missing file, function, method or parameter, doing nothing and returning an empty value. In a repo with no test setup yet, add the smallest one. Do not change any other production code, and do not write the behaviour itself.${broken ? `\nA first version did not get as far as the behaviour. Fix that file, do not start a second one:\n${broken}` : ''}
 Return the test file and the command that runs only this test.`, { schema: TEST, phase: 'Build', label: `test:${tag}` })
@@ -296,52 +303,98 @@ Return the test file and the command that runs only this test.`, { schema: TEST,
   const built = await builder(`Work only in ${path}.${design}
 Goal: ${t.goal}
 The failing test is written: ${t.test}. Run it with: ${t.command}
-Notes from the reader:
+Notes, check them against the code you change:
 ${notes}
-Write the code that makes that test pass, and replace any stub that was put there for it. Do not weaken the test. Follow the repo's own rules. No ticket ids in comments. Commit nothing; leave the changes in the worktree.`, { schema: BUILT, phase: 'Build', label: `build:${tag}` })
+Write the code that makes that test pass, and replace any stub that was put there for it. Do not weaken the test. Follow the repo's own rules. No ticket ids in comments. Run this test and the ones next to the code you change; the full checks run after you. Commit nothing; leave the changes in the worktree.`, { schema: BUILT, phase: 'Build', label: `build:${tag}` })
   if (!built) return blocked(`the builder returned nothing for task ${tag}`)
-  let guard = await runGuard(t, `guard:${tag}`)
+  const full = i === lastOf(t.repo)
+  const tests = [...(full ? doneIn(t.repo).map(d => d.task.command) : []), t.command]
+  let guard = await runGuard(t.repo, tests, `guard:${tag}`, full)
   if (!guard) return blocked(`the guard reader returned nothing for task ${tag}`)
   const trouble = green(guard, t.repo) ? [] : [...guard.problems]
   if (!green(guard, t.repo)) {
-    const fixed = await builder(`Guards failed in ${path}:\n${guard.target_passed ? '' : `The task's test still fails: ${t.command}\n`}${guard.problems.join('\n')}\n${guard.output_tail}\nFix the cause. Do not skip, weaken or delete a test to get green.`, { phase: 'Build', label: `fix:${tag}` })
+    const fixed = await builder(`Guards failed in ${path}:\n${guard.target_passed ? '' : `Still fails: ${tests.join(' ; ')}\n`}${guard.problems.join('\n')}\n${guard.output_tail}\nFix the cause, then rerun only what failed. Do not skip, weaken or delete a test to get green.`, { phase: 'Build', label: `fix:${tag}` })
     if (!fixed) return blocked(`the fix builder returned nothing for task ${tag}`)
-    guard = await runGuard(t, `guard:${tag}`)
+    guard = await runGuard(t.repo, tests, `guard:${tag}`, full)
   }
   done.push({ task: t, built, guard, trouble })
+  if (full) doneIn(t.repo).forEach(d => { d.guard = guard })
   ctx.results = results()
   if (!green(guard, t.repo)) return blocked(`guards still fail for task ${tag} after one fix: ${guard ? [...guard.problems, ...(guard.notes || [])].join('; ') || guard.output_tail.slice(-300) : 'no result'}`)
 }
 
 phase('Review')
-const reviewOnce = label => manager(`${task}${design}
+const pathOf = line => String(line).trim().replace(/^(\?\?|[MADRCUT]{1,2})\s+/, '').replace(/ \([^)]*\)$/, '').replace(/^.* -> /, '').replace(/^"(.*)"$/, '$1')
+// git's own list, so the review also covers new files and files the builder forgot to name.
+const changedFiles = () => repos.flatMap(repo => {
+  const mine = doneIn(repo)
+  const lines = mine.length ? mine[0].guard.git_status || [] : []
+  const named = mine.flatMap(d => d.built.changed_files).map(f => f.replace(`${where(repo)}/`, ''))
+  return [...new Set(lines.length ? lines : named)].map(line => ({ repo, path: pathOf(line), fresh: /^\s*\?\?/.test(line) }))
+})
+const unread = (r, files) => {
+  const seen = new Set((r.files || []).map(pathOf))
+  const names = f => [`${f.repo}/${f.path}`, `${where(f.repo)}/${f.path}`, ...(files.filter(o => o.path === f.path).length === 1 ? [f.path] : [])]
+  return files.filter(f => !names(f).some(n => seen.has(n))).map(f => `${f.repo}/${f.path}`)
+}
+// Why a review does not count yet, or "".
+const gap = r => {
+  const left = unread(r, changedFiles())
+  return [
+    left.length && `it did not read ${left.join(', ')}`,
+    r.verdict === 'fix' && !r.findings.length && 'it says "fix" but names no finding',
+    r.verdict === 'ok' && r.findings.length && 'it says "ok" but lists findings',
+  ].filter(Boolean).join(' and ')
+}
+const reviewOnce = (why, earlier) => manager(`${task}${design}
 
 Review the changes made for this request: against the request itself first, then the plan and the repo rules. The plan can be wrong too. Something the request asks for and the code does not do is a bug.
 Plan: ${plan.summary}
-${done.map(d => `- ${d.task.repo} at ${where(d.task.repo)}, goal: ${d.task.goal}\n  changed: ${d.built.changed_files.join(', ')} | guards ${green(d.guard, d.task.repo) ? 'pass' : 'FAIL'}`).join('\n')}
-Run git diff in each worktree. Report real bugs and broken rules only, each with file:line. No remarks and no open questions. Verdict ok and no findings when there are none.`, { schema: REVIEW, label })
-let review = await reviewOnce('review')
-if (!review) return blocked('the reviewer returned nothing')
-ctx.review = review
-if (review.verdict === 'fix' && review.findings.length) {
-  const worktrees = [...new Set(done.map(d => where(d.task.repo)))]
-  const fixed = await builder(`Fix these review findings, then rerun the repo tests:\n${review.findings.join('\n')}\nWorktrees: ${worktrees.join(', ')}\nDo not skip, weaken or delete a test to get green.`, { label: 'review-fixes' })
+${done.map(d => `- ${d.task.repo} at ${where(d.task.repo)}, goal: ${d.task.goal} | guards ${green(d.guard, d.task.repo) ? 'pass' : 'FAIL'}`).join('\n')}
+Changed files:
+${changedFiles().map(f => `- ${f.repo}/${f.path}${f.fresh ? ' (new)' : ''}`).join('\n')}
+Run git diff HEAD in each worktree. It does not show new files, so open each of those in full.
+Report real bugs and broken rules only, each with file:line. No remarks and no open questions. Verdict "fix" when there is a finding, "ok" with no findings when there is none. In files, list every changed file you read, written as above.${why ? `\n\nAn earlier review does not count, because ${why}. Do the whole review again.${earlier.length ? ` It reported this, so check it:\n${earlier.map(f => '- ' + f).join('\n')}` : ''}` : ''}`, { schema: REVIEW, label: 'review' })
+// An unclear or partial review is no pass. One more try, then stop.
+const reviewed = async () => {
+  let r = await reviewOnce()
+  const why = r && gap(r)
+  if (why) {
+    log(`The review does not count, trying once more: ${why}`)
+    r = await reviewOnce(why, r.findings)
+  }
+  if (!r) return { stop: 'the reviewer returned nothing' }
+  ctx.review = r
+  const left = r.findings.length ? '' : gap(r)
+  return { ...r, stop: left && `the second review does not count either: ${left}` }
+}
+let review = await reviewed()
+if (review.stop) return blocked(review.stop)
+if (review.findings.length) {
+  const worktrees = repos.map(where)
+  const fixed = await builder(`Fix these review findings, then run the tests for what you changed. The full checks run after you.\n${review.findings.join('\n')}\nWorktrees: ${worktrees.join(', ')}\nDo not skip, weaken or delete a test to get green.`, { label: 'review-fixes' })
   if (!fixed) return blocked('the review fix builder returned nothing')
-  for (const [i, d] of done.entries()) d.guard = await runGuard(d.task, `guard:${d.task.repo}#${i + 1}`)
-  const red = done.filter(d => !green(d.guard, d.task.repo))
-  for (const d of red) d.trouble = [...d.trouble, ...(d.guard ? d.guard.problems : ['the guard returned nothing after the review fixes'])]
+  const red = []
+  for (const repo of repos) {
+    const mine = doneIn(repo)
+    const guard = await runGuard(repo, mine.map(d => d.task.command), `guard:${repo}#${lastOf(repo) + 1}`, true)
+    mine.forEach(d => { d.guard = guard })
+    if (green(guard, repo)) continue
+    const last = mine[mine.length - 1]
+    last.trouble = [...last.trouble, ...(guard ? guard.problems : ['the guard returned nothing after the review fixes'])]
+    red.push(`${repo}: ${guard ? guard.problems.join('; ') || guard.output_tail.slice(-300) : 'no result'}`)
+  }
   ctx.results = results()
-  if (red.length) return blocked(`guards fail after the review fixes: ${red.map(d => `${d.task.repo}: ${d.guard ? d.guard.problems.join('; ') || d.guard.output_tail.slice(-300) : 'no result'}`).join(' | ')}`)
-  review = await reviewOnce('review')
-  if (!review) return blocked('the second review returned nothing')
-  ctx.review = review
-  if (review.verdict === 'fix' && review.findings.length) return blocked(`review still asks for changes after one fix round: ${review.findings.join('; ')}`)
+  if (red.length) return blocked(`guards fail after the review fixes: ${red.join(' | ')}`)
+  review = await reviewed()
+  if (review.stop) return blocked(review.stop)
+  if (review.findings.length) return blocked(`review still asks for changes after one fix round: ${review.findings.join('; ')}`)
 }
 
 // Open the review gate: record the reviewed content of each worktree, so a later commit or PR
 // is allowed only while the code is exactly what was reviewed.
 if (P.kit) {
-  const trees = [...new Set(done.map(d => where(d.task.repo)))]
+  const trees = repos.map(where)
   const rec = await reader(`Run each command exactly, one by one, and report the output:\n${trees.map(w => `"${P.kit}/bin/implement" review-gate record ${w} --by implement-review`).join('\n')}`, { phase: 'Review', label: 'review-gate' })
   if (!rec) log('Review gate not recorded; a commit will be blocked until a review is recorded.')
 }
@@ -353,7 +406,7 @@ if (A.walk && P.stack && P.stack.runCheckout) {
   walk = await reader(`Run the change on the local stack and check it works for a user.
 Stack folder: ${(P.stack.dir || '').replace('{workspace}', WS)}
 Run each changed repo from its worktree:
-${[...new Set(done.map(d => d.task.repo))].map(r => '  ' + P.stack.runCheckout.replace('{repo}', r).replace('{path}', where(r))).join('\n')}
+${repos.map(r => '  ' + P.stack.runCheckout.replace('{repo}', r).replace('{path}', where(r))).join('\n')}
 ${P.stack.needsHuman ? 'If this needs a login only a human can do (' + P.stack.needsHuman + '), stop and say exactly which command they must run.' : ''}
 Then open the page or call the endpoint the change affects and report what a user would see.`, { label: 'walk' })
   if (!walk) log('Walk returned nothing; report it as not walked.')
@@ -369,7 +422,7 @@ return {
   worktrees: setup.worktrees,
   results: results(),
   baseline: baselines,
-  review,
+  review: ctx.review,
   walk,
   signals: signals(),
 }

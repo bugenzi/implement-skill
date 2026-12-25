@@ -48,10 +48,12 @@ To take it out again: `implement remove`.
 | Kind | Steps |
 |---|---|
 | `bug` | map the code, name one cause, **reproduce it with a failing test or stop**, fix, checks, review |
-| `feature` | map the code, split into tasks, then for each one: failing test, code, checks. Review at the end |
+| `feature` | map the code, split into tasks, then for each one: failing test, code, lint. Full tests per repo, then the review |
 | `chat` | answer the question, then a second agent tries to refute each claim |
 
 - **Checks compare with before.** Your lint and tests run before the first edit, so old failures are listed and only new ones count.
+- **Full tests run once per repo, not once per task.** Before the first edit, after the repo's last task, and again if the review led to fixes. In between, each task runs its own test and the lint.
+- **The review covers every changed file.** The list comes from git, new files included. A review that skipped a file, or says "fix" without saying what, is done again, and after that the run is `blocked`.
 - **One fix round.** If the review still finds bugs after that, the run is `blocked`, not `done`.
 - **Nothing is committed or pushed.** You get a worktree and a report. A hook stops `git commit` and `gh pr create` in that worktree until its exact content has a passing review.
 - **It learns.** Each run is scored, and what would help the next one is kept in `.claude/implement/lessons.json`. A lesson seen three times is proposed as a permanent rule.
@@ -81,7 +83,7 @@ Your profiles stay in `~/.config/implement`, never in this repo. [profiles/examp
 |---|---|
 | `workspace` | Folder that holds the repos. Empty: the folder you install into |
 | `repos` | Repos a run may touch. A plan that needs another one is blocked. Empty: all of them |
-| `guards` | Lint and test command per repo, e.g. `{"api": {"lint": "make lint", "test": "make test"}}`. They run in a fresh worktree, so include the install step |
+| `guards` | Lint and test command per repo, e.g. `{"api": {"lint": "make lint", "test": "make test"}}`. `lint` runs after every task, `test` once per repo. They run in a fresh worktree, so include the install step in both |
 | `planRules` | Rules every plan must follow, one sentence each |
 | `debug` | Where the evidence for a bug is, e.g. how to find an error in your error tracker |
 | `atlases` | Docs repos ("atlases") to read first: `name`, `dir`, `remote`, `start` page and what it `answers`. `implement atlas` exports them fresh from `origin/main` |

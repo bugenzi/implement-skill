@@ -61,7 +61,7 @@ The slug must match `^[a-z0-9][a-z0-9-]*$`. Set `walk: true` when users will see
 
 Answer first, short plain sentences. Lead with the result's `status`.
 
-- `done`: what changed, the worktree paths, lint and test status. `baseline` lists what already failed before the change: name it, because "guards pass" only means nothing new fails. A line that starts with "could not run" means that check proved nothing, so say that.
+- `done`: what changed, the worktree paths, lint and test status. In `results`, `full: false` means only the lint and the task's own test ran, which happens when a run stops early. `baseline` lists what already failed before the change: name it, because "guards pass" only means nothing new fails. A line that starts with "could not run" means that check proved nothing, so say that.
 - `blocked`: the `reason` in one line, what was done before it stopped, the worktree paths, and the next step that removes the block. Do not offer a PR.
 - `chat`: `check` holds each claim with a status (`ran`, `read`, `refuted`, `not checked`) and its evidence. Report a `refuted` claim first, as wrong. State as fact only what is `ran` or `read`. Everything in `not checked` or `unchecked` is not verified, and you say so.
 
